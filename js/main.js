@@ -116,6 +116,11 @@ const SPR = {
     p(8, 6, 5, 4, "#f0d27a"); p(8, 6, 5, 1, "#fff6c4"); p(9, 10, 3, 1, "#b08c3a");
     p(6, 11, 5, 3, "#e8c96b"); p(6, 11, 5, 1, "#fff0a8");
   }),
+  tape: makeSprite((p) => {
+    p(1, 4, 14, 9, "#3a4d5e"); p(2, 5, 12, 7, "#e8e2c8"); p(2, 5, 12, 1, "#6be6a5");
+    p(4, 7, 2, 2, "#3a4d5e"); p(10, 7, 2, 2, "#3a4d5e"); p(7, 7, 2, 3, "#8b5a3c");
+    p(3, 11, 10, 1, "#b9b39c"); p(1, 12, 14, 1, "#27333f");
+  }),
   stairs: makeSprite((p) => {
     p(3, 3, 10, 2, "#6be6a5"); p(5, 6, 8, 2, "#4fc492"); p(7, 9, 6, 2, "#3fa77a");
     p(9, 12, 4, 2, "#348a65"); p(7, 14, 2, 1, "#6be6a5");
@@ -227,7 +232,10 @@ const sfx = {
   stairs() { tone(440, 0.08, "sine", 0.035, 220); setTimeout(() => tone(330, 0.1, "sine", 0.03, 180), 90); },
   win() { [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => tone(f, 0.16, "triangle", 0.045), i * 110)); },
   dead() { [330, 277, 220, 165, 110].forEach((f, i) => setTimeout(() => tone(f, 0.22, "sawtooth", 0.045), i * 140)); },
-  deny() { tone(160, 0.07, "square", 0.025); }
+  deny() { tone(160, 0.07, "square", 0.025); },
+  snapshot() { tone(880, 0.05, "triangle", 0.035); setTimeout(() => tone(660, 0.06, "triangle", 0.03), 50); setTimeout(() => tone(990, 0.08, "sine", 0.03), 110); },
+  archive() { tone(700, 0.05, "triangle", 0.035); setTimeout(() => tone(930, 0.07, "triangle", 0.03), 50); },
+  rewind() { tone(520, 0.2, "sine", 0.045, 130); setTimeout(() => tone(260, 0.22, "triangle", 0.04, 520), 120); setTimeout(() => tone(120, 0.2, "sawtooth", 0.04), 230); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -375,6 +383,7 @@ function drawGame(time) {
     let spr = null;
     if (it.kind === "gold") spr = SPR.gold;
     else if (it.kind === "potion") spr = SPR["potion-" + it.potion];
+    else if (it.kind === "tape") spr = SPR.tape;
     else if (it.kind === "gear") spr = it.slot === "weapon" ? SPR.weapon : SPR.armor;
     if (spr) {
       ctx.save();
@@ -562,10 +571,36 @@ function updateHUD() {
   $("qcHeal").textContent = "×" + p.potions.heal;
   $("qcStrength").textContent = "×" + p.potions.strength;
   $("qcArmor").textContent = "×" + p.potions.armor;
-  for (const btn of document.querySelectorAll(".qbtn")) {
+  for (const btn of document.querySelectorAll(".qbtn[data-potion]")) {
     const k = btn.dataset.potion;
     btn.disabled = !p.potions[k] || phase !== "play" || game.status !== "playing";
   }
+  // snapshot panel (unique mechanic)
+  const snap = game.snapshot;
+  const canPlay = phase === "play" && game.status === "playing";
+  $("tapeCount").textContent = "×" + (p.tapes || 0);
+  $("qcTapes").textContent = "×" + (p.tapes || 0);
+  $("snapshotBtn").innerHTML = (snap ? "ОНОВИТИ ЗЛІПОК" : "ЗРОБИТИ ЗЛІПОК") + " <kbd>X</kbd>";
+  $("snapshotBtn").disabled = !(p.tapes > 0) || !canPlay;
+  $("snapshotBtn").title = snap ? "Перезаписати зліпок (коштує котушку й хід)" : "Зберегти поточний стан (коштує котушку й хід)";
+  $("qSnapshot").disabled = !(p.tapes > 0) || !canPlay;
+  const snapInfo = $("snapInfo");
+  if (snap) {
+    const sd = snap.data;
+    snapInfo.textContent = `Активний зліпок: поверх ${sd.depth} · ${sd.player.hp}/${sd.player.maxhp} HP. Спрацює при смерті (шрам −3 макс. HP).`;
+    snapInfo.classList.add("active");
+  } else {
+    snapInfo.textContent = (p.tapes > 0)
+      ? "Зліпка немає · смерть буде остаточною. Зроби зліпок до того, як знадобиться."
+      : "Зліпка немає, а котушок більше нема. Смерть буде остаточною.";
+    snapInfo.classList.remove("active");
+  }
+  const archNames = Object.keys(game.archive || {}).map(k => (C.ENEMIES[k] ? C.ENEMIES[k].name : k));
+  const archInfo = $("archiveInfo");
+  archInfo.textContent = archNames.length
+    ? `Картотека ${archNames.length}/6 · +1 шкоди: ${archNames.join(", ")}`
+    : "Картотека 0/6 · перший запис виду дає +1 шкоди";
+  archInfo.classList.toggle("active", archNames.length > 0);
   // vibrate/flash on hp drop handled in processEvents
   lastHpShown = p.hp;
 }
@@ -630,7 +665,8 @@ const LEGEND_ENTRIES = [
   { spr: SPR.armor, label: "Броня" },
   { spr: SPR.gold, label: "Метал (бали)" },
   { spr: SPR.stairs, label: "Сходи вниз" },
-  { spr: SPR.fountain, label: "Джерело: +12 HP" }
+  { spr: SPR.fountain, label: "Джерело: +12 HP" },
+  { spr: SPR.tape, label: "Котушка зліпка [X]" }
 ];
 function buildLegends() {
   for (const id of ["legend", "helpLegend"]) {
@@ -697,9 +733,30 @@ function processEvents(events) {
         break;
       case "pickup":
         if (ev.kind === "gold") { addFloat(p.x, p.y, "+" + ev.amount, "#e8c96b"); sfx.pickup(); }
-        else if (ev.kind === "potion") { sfx.pickup(); }
+        else if (ev.kind === "potion" || ev.kind === "tape") { sfx.pickup(); }
         break;
       case "equip": sfx.equip(); addFloat(p.x, p.y, ev.slot === "weapon" ? "+ЗБРОЯ" : "+БРОНЯ", "#8ad7f2"); break;
+      case "archive":
+        sfx.archive();
+        addFloat(ev.x, ev.y, "КАРТОТЕКА", "#b77be8");
+        break;
+      case "snapshot":
+        sfx.snapshot();
+        addFloat(p.x, p.y, "ЗЛІПОК", "#8ad7f2", true);
+        showBanner(ev.overwrote ? "ЗЛІПОК ПЕРЕЗАПИСАНО" : "ЗЛІПОК ЗБЕРЕЖЕНО");
+        break;
+      case "rewind":
+        sfx.rewind();
+        effect.floats = [];
+        hover = null;
+        effect.shakeUntil = now + 420;
+        effect.flashUntil = 0;
+        pulseClass(wrap, "rewind", 500);
+        addFloat(game.player.x, game.player.y, "ВІДКАТ", "#b77be8", true);
+        showBanner(`ВІДКАТ · ПОВЕРХ ${ev.depth} · −3 МАКС. HP`);
+        $("log").dataset.forceScroll = "1";
+        if (navigator.vibrate) { try { navigator.vibrate([20, 30, 40]); } catch { /* ignore */ } }
+        break;
       case "potion":
         if (ev.kind === "heal" && ev.heal > 0) addFloat(p.x, p.y, "+" + ev.heal, "#6be6a5");
         else if (ev.kind !== "heal") addFloat(p.x, p.y, ev.kind === "strength" ? "+АТК" : "+ЗАХ", "#ffb86c");
@@ -897,6 +954,11 @@ document.addEventListener("keydown", (e) => {
   if (POTION_KEYS[code]) {
     e.preventDefault();
     act(() => C.usePotion(game, POTION_KEYS[code]));
+    return;
+  }
+  if (code === "KeyX") {
+    e.preventDefault();
+    act(() => C.saveSnapshot(game));
   }
 });
 
@@ -949,6 +1011,8 @@ $("helpBtn").addEventListener("click", () => {
 $("closeHelpBtn").addEventListener("click", closeHelp);
 $("helpOverlay").addEventListener("click", (e) => { if (e.target === $("helpOverlay")) closeHelp(); });
 $("muteBtn").addEventListener("click", toggleMute);
+$("snapshotBtn").addEventListener("click", () => act(() => C.saveSnapshot(game)));
+$("qSnapshot").addEventListener("click", () => act(() => C.saveSnapshot(game)));
 $("againBtn").addEventListener("click", () => startRun(newSeed()));
 $("sameSeedBtn").addEventListener("click", () => startRun(game.seedStr));
 $("shareBtn").addEventListener("click", shareResult);
@@ -993,6 +1057,6 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "1.0.0",
+  version: "1.1.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };

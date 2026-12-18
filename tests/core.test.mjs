@@ -25,9 +25,10 @@ function blankArena(seed = "arena") {
   s.enemies = []; s.items = []; s.boss = null; s.stairs = null;
   s.seen = new Set(); s.visible = new Set();
   s.status = "playing"; s.depth = 1; s.turn = 0; s.log = [];
-  s.stats = { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0 };
+  s.snapshot = null; s.archive = {};
+  s.stats = { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 };
   s.player = {
-    x: 5, y: 5, hp: 28, maxhp: 28, level: 1, xp: 0, atkBase: 4, defBase: 0, gold: 0,
+    x: 5, y: 5, hp: 28, maxhp: 28, level: 1, xp: 0, atkBase: 4, defBase: 0, gold: 0, tapes: 1,
     weapon: { ...C.WEAPONS[0] }, armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
     potions: { heal: 1, strength: 0, armor: 0 }
   };
@@ -438,6 +439,174 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   eq(movePlayer(w, 1, 0).length, 0, "no movement after win");
   eq(usePotion(w, "heal").length, 0, "no potions after win");
   eq(score(w), w.player.gold + w.stats.kills * 5 + (MAX_DEPTH - 1) * 30 + w.player.level * 15 + 500, "score formula matches");
+}
+
+// ---------- 14. snapshot tapes & rewind (unique hook) ----------
+{
+  // taking a snapshot consumes a tape and a turn
+  const s = blankArena();
+  s.rng = fixedRng([0.5]);
+  s.enemies = [makeFoe("worm", 15, 15)]; // far, asleep
+  let ev = C.saveSnapshot(s);
+  ok(ev.some(e => e.type === "snapshot" && !e.overwrote), "snapshot event emitted");
+  eq(s.player.tapes, 0, "snapshot consumes one tape");
+  eq(!!s.snapshot, true, "snapshot becomes active");
+  eq(s.snapshot.data.snapshot, null, "snapshot does not nest copies of itself");
+  eq(s.snapshot.data.depth, s.depth, "snapshot remembers depth");
+  eq(s.snapshot.data.player.tapes, 0, "snapshot stores post-consumption tapes");
+  eq(s.turn, 1, "making a snapshot costs a turn");
+
+  // no tapes -> denied, no turn
+  ev = C.saveSnapshot(s);
+  ok(ev.some(e => e.type === "denied"), "snapshot without tapes denied");
+  eq(s.turn, 1, "denied snapshot does not cost a turn");
+  eq(!!s.snapshot, true, "existing snapshot stays");
+
+  // overwrite with a second tape
+  s.player.tapes = 1;
+  const savedTurn = s.turn;
+  ev = C.saveSnapshot(s);
+  ok(ev.some(e => e.type === "snapshot" && e.overwrote), "overwriting snapshot is reported");
+  eq(s.player.tapes, 0, "overwrite consumes another tape");
+  eq(s.turn, savedTurn + 1, "overwrite costs a turn");
+
+  // death rewinds to the snapshot, burns it, leaves a -3 max HP scar
+  const g = blankArena();
+  g.player.hp = 20; g.player.maxhp = 28;
+  g.rng = fixedRng([0.5]);
+  g.enemies = [];
+  C.saveSnapshot(g);
+  eq(!!g.snapshot, true, "checkpoint stored");
+  // change the world after the snapshot
+  g.player.gold = 99;
+  g.player.x = 9; g.player.y = 9;
+  g.tiles[idx(6, 5)] = T.WALL;
+  g.player.hp = 2;
+  g.enemies = [makeFoe("worm", 9, 8, { awake: true })];
+  g.rng = fixedRng([0.9, 0.9]); // 3 + 1 = 4 damage -> lethal
+  ev = C.waitTurn(g);
+  ok(ev.some(e => e.type === "rewind"), "rewind event emitted on lethal damage");
+  ok(!ev.some(e => e.type === "dead"), "rewind prevents death");
+  eq(g.status, "playing", "still playing after rewind");
+  eq(g.player.x, 5, "position restored from snapshot");
+  eq(g.player.y, 5, "position restored from snapshot (y)");
+  eq(g.player.gold, 0, "gold restored from snapshot");
+  eq(g.player.hp, 20, "hp restored from snapshot (20, under scarred max 25)");
+  eq(g.player.maxhp, 25, "rewind scar: -3 max HP");
+  eq(g.snapshot, null, "snapshot is consumed by rewind");
+  eq(g.stats.rewinds, 1, "rewind counter increments");
+  eq(g.tiles[idx(6, 5)], T.FLOOR, "tiles restored from snapshot");
+  ok(g.log.some(l => l.text.includes("ВІДКАТ")), "rewind logged");
+
+  // second death without a snapshot is final
+  g.player.hp = 2;
+  g.enemies = [makeFoe("worm", g.player.x + 1, g.player.y, { awake: true })];
+  g.rng = fixedRng([0.9, 0.9]);
+  ev = C.waitTurn(g);
+  ok(ev.some(e => e.type === "dead"), "death without a snapshot is final");
+  eq(g.status, "dead", "dead after second lethal hit without checkpoint");
+
+  // scar floor: 14 max HP -> 12 minimum
+  const g2 = blankArena();
+  g2.player.hp = 14; g2.player.maxhp = 14;
+  g2.rng = fixedRng([0.5]);
+  C.saveSnapshot(g2);
+  g2.player.hp = 1;
+  g2.enemies = [makeFoe("worm", 6, 5, { awake: true })];
+  g2.rng = fixedRng([0.9, 0.9]);
+  ev = C.waitTurn(g2);
+  ok(ev.some(e => e.type === "rewind"), "rewind at low max HP");
+  eq(g2.player.maxhp, 12, "max HP scar never drops below 12");
+  eq(g2.player.hp, 12, "hp clamped to scarred max");
+
+  // snapshot restores floor/depth/map when rewinding after descending
+  const d = newGame("rewind-depth");
+  d.rng = C.makeRng(C.hashSeed("rewind-depth"));
+  d.player.hp = 28; d.player.tapes = 1;
+  C.saveSnapshot(d);
+  const snapDepth = d.depth;
+  const snapPos = { x: d.player.x, y: d.player.y };
+  // find stairs and descend legitimately (teleport next to stairs in open copies via movePlayer? use generateFloor for depth 2 then death rewinds floor 1)
+  C.generateFloor(d, 2);
+  d.player.hp = 1;
+  // ensure a walkable adjacent tile exists for the killer worm
+  let kx = d.player.x + 1, ky = d.player.y;
+  if (!C.walkable(d, kx, ky)) { kx = d.player.x; ky = d.player.y + 1; }
+  if (!C.walkable(d, kx, ky)) { kx = d.player.x - 1; ky = d.player.y; }
+  d.enemies = [makeFoe("worm", kx, ky, { awake: true })];
+  d.rng = fixedRng([0.9, 0.9]);
+  ev = C.waitTurn(d);
+  ok(ev.some(e => e.type === "rewind"), "rewind after descending");
+  eq(d.depth, snapDepth, "depth restored from snapshot");
+  eq(d.player.x, snapPos.x, "floor-1 position restored");
+  eq(d.player.y, snapPos.y, "floor-1 position restored (y)");
+  eq(floodCount(d, d.player.x, d.player.y), countWalkable(d), "restored floor is still a valid connected dungeon");
+
+  // rng state is restored exactly
+  const r = blankArena();
+  r.rng = C.makeRng(C.hashSeed("rng-restore"));
+  const snap = C.takeSnapshot(r);
+  const rngAfterSnapshot = r.rng();
+  // burn extra rng values in live state
+  r.rng(); r.rng(); r.rng();
+  C.restoreSnapshot(r, snap);
+  eq(r.rng(), rngAfterSnapshot, "rng state restored by snapshot");
+  eq(r.snapshot, null, "restoreSnapshot leaves no active snapshot");
+}
+
+// ---------- 15. card catalogue (archival bonus) ----------
+{
+  const s = blankArena();
+  s.player.x = 5; s.player.y = 5;
+  // first kill registers the species
+  s.enemies = [makeFoe("worm", 6, 5, { hp: 3, maxhp: 6 })];
+  s.rng = fixedRng([0.99, 0.5]);
+  let ev = movePlayer(s, 1, 0);
+  ok(ev.some(e => e.type === "archive" && e.kind === "worm"), "first kill records species in archive");
+  eq(s.archive.worm, true, "archive holds worm");
+  ok(s.log.some(l => l.text.includes("Картотека")), "archive entry logged");
+
+  // next worm takes +1 damage from the archive bonus
+  const w2 = makeFoe("worm", 6, 5, { hp: 20, maxhp: 20 });
+  s.enemies = [w2];
+  s.rng = fixedRng([0.99, 0.5]);
+  ev = movePlayer(s, 1, 0);
+  const hit = ev.find(e => e.type === "playerAttack");
+  eq(hit.damage, 7, "archived species takes +1 damage (5+1 bonus +1 variance = 7)");
+
+  // unarchived species gets no bonus
+  const s2 = blankArena();
+  s2.player.x = 5; s2.player.y = 5;
+  s2.enemies = [makeFoe("moth", 6, 5, { hp: 20, maxhp: 20 })];
+  s2.rng = fixedRng([0.99, 0.5]);
+  ev = movePlayer(s2, 1, 0);
+  eq(ev.find(e => e.type === "playerAttack" && e.targetKind === "moth").damage, 6, "unarchived species has no bonus");
+  eq(!!s2.archive.moth, false, "archive empty before first kill");
+}
+
+// ---------- 16. tape pickups & floor placement ----------
+{
+  const s = blankArena();
+  s.player.x = 5; s.player.y = 5; s.player.tapes = 1;
+  s.items = [{ x: 6, y: 5, kind: "tape" }];
+  s.rng = fixedRng([0.5]);
+  const ev = movePlayer(s, 1, 0);
+  ok(ev.some(e => e.type === "pickup" && e.kind === "tape"), "tape pickup event");
+  eq(s.player.tapes, 2, "tape pickup increments tapes");
+  eq(s.items.length, 0, "tape removed from floor");
+
+  // guaranteed tapes on floors 3 and 6 for many seeds
+  for (const seed of [1, 2, 3, 7, 11]) {
+    const g = newGame(seed);
+    C.generateFloor(g, 3);
+    ok(g.items.some(it => it.kind === "tape"), `seed ${seed}: floor 3 has a guaranteed tape`);
+    C.generateFloor(g, 6);
+    ok(g.items.some(it => it.kind === "tape"), `seed ${seed}: floor 6 has a guaranteed tape`);
+  }
+  const g0 = newGame("start-tape");
+  eq(g0.player.tapes, 1, "player starts with one tape");
+  eq(g0.snapshot, null, "no snapshot at start");
+  eq(Object.keys(g0.archive).length, 0, "archive empty at start");
 }
 
 // ---------- 13. fixed action script determinism ----------

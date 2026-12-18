@@ -62,13 +62,16 @@ export function hashSeed(seed) {
 
 export function makeRng(seedNum) {
   let a = seedNum >>> 0;
-  return function rng() {
+  const rng = function rng() {
     a |= 0;
     a = (a + 0x6D2B79F5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+  rng.getState = () => a >>> 0;
+  rng.setState = (v) => { a = v >>> 0; };
+  return rng;
 }
 
 function randInt(rng, min, max) { return min + Math.floor(rng() * (max - min + 1)); }
@@ -124,13 +127,16 @@ export function newGame(seed) {
     status: "playing",
     turn: 0,
     log: [],
-    stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0 },
+    snapshot: null,
+    archive: {},
+    stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 },
     player: {
       x: 0, y: 0,
       hp: 28, maxhp: 28,
       level: 1, xp: 0,
       atkBase: 4, defBase: 0,
       gold: 0,
+      tapes: 1,
       weapon: { ...WEAPONS[0] },
       armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
       potions: { heal: 1, strength: 0, armor: 0 }
@@ -377,6 +383,20 @@ export function generateFloor(state, depth) {
     state.items.push({ x: pos.x, y: pos.y, kind: "potion", potion: kind });
   }
 
+  // tapes: one to start; guaranteed on floors 3 and 6, sometimes elsewhere
+  {
+    const guaranteed = depth === 3 || depth === 6;
+    const chance = depth >= 2 && depth < MAX_DEPTH && state.rng() < 0.35;
+    if (guaranteed || chance) {
+      const room = rooms[Math.floor(state.rng() * rooms.length)];
+      const pos = pickRoomTile(state, room, occupied);
+      if (pos) {
+        occupied.add(idx(pos.x, pos.y));
+        state.items.push({ x: pos.x, y: pos.y, kind: "tape" });
+      }
+    }
+  }
+
   // one guaranteed equipment upgrade per floor, scaling with depth
   {
     const tier = Math.min(5, 1 + Math.ceil(depth / 2));
@@ -472,6 +492,11 @@ function killEnemy(state, enemy, events) {
   state.stats.kills++;
   events.push({ type: "enemyDies", kind: enemy.kind, x: enemy.x, y: enemy.y, id: enemy.id });
   log(state, `${enemy.name} розсипався на пил. +${enemy.xp} XP`, "good");
+  if (!state.archive[enemy.kind]) {
+    state.archive[enemy.kind] = true;
+    log(state, `Картотека: ${enemy.name} — запис додано. Шкода по цьому виду +1.`, "story");
+    events.push({ type: "archive", kind: enemy.kind, name: enemy.name, x: enemy.x, y: enemy.y });
+  }
   gainXp(state, enemy.xp, events);
   if (enemy.kind === "boss") {
     state.status = "won";
@@ -482,7 +507,8 @@ function killEnemy(state, enemy, events) {
 
 function playerAttack(state, enemy, events) {
   const p = state.player;
-  const r = rollDamage(state.rng, getAttack(p), enemy.def);
+  const archivalBonus = state.archive[enemy.kind] ? 1 : 0;
+  const r = rollDamage(state.rng, getAttack(p) + archivalBonus, enemy.def);
   enemy.hp -= r.damage;
   events.push({ type: "playerAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, targetKind: enemy.kind });
   if (enemy.hp <= 0) {
@@ -503,9 +529,22 @@ function enemyAttack(state, enemy, events) {
   log(state, `${enemy.name} б'є тебе: −${r.damage}${r.crit ? " КРИТ!" : ""} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
   if (p.hp <= 0) {
     p.hp = 0;
-    state.status = "dead";
-    log(state, "Ти падаєш у пил. Архів лишився без вартового.", "story");
-    events.push({ type: "dead" });
+    if (state.snapshot) {
+      const snap = state.snapshot;
+      log(state, "Ти падаєш… але зліпок горить і повертає тебе.", "story");
+      restoreSnapshot(state, snap);
+      const np = state.player;
+      np.maxhp = Math.max(12, np.maxhp - 3);
+      np.hp = Math.min(np.hp, np.maxhp);
+      state.stats.rewinds = (state.stats.rewinds || 0) + 1;
+      log(state, `ВІДКАТ: поверх ${state.depth}, ${np.hp}/${np.maxhp} HP. Шрам: −3 макс. HP.`, "warn");
+      events.push({ type: "rewind", depth: state.depth, hp: np.hp, maxhp: np.maxhp });
+      state._skipEnemyTurn = true;
+    } else {
+      state.status = "dead";
+      log(state, "Ти падаєш у пил. Архів лишився без вартового.", "story");
+      events.push({ type: "dead" });
+    }
   }
 }
 
@@ -530,6 +569,7 @@ function enemyTurn(state, events) {
       const diagonalBlocked = dx !== 0 && dy !== 0 && (!walkable(state, e.x + dx, e.y) || !walkable(state, e.x, e.y + dy));
       if (!diagonalBlocked) {
         enemyAttack(state, e, events);
+        if (state._skipEnemyTurn) { delete state._skipEnemyTurn; return; }
         continue;
       }
     }
@@ -570,6 +610,10 @@ function pickupAt(state, x, y, events) {
       const def = POTIONS[it.potion];
       log(state, `Підібрано: ${def.name} (тепер ×${p.potions[it.potion]}).`, "good");
       events.push({ type: "pickup", kind: "potion", potion: it.potion, x, y });
+    } else if (it.kind === "tape") {
+      p.tapes++;
+      log(state, `Підібрано котушку зліпка (тепер ×${p.tapes}). [X] — зробити зліпок.`, "good");
+      events.push({ type: "pickup", kind: "tape", tapes: p.tapes, x, y });
     } else if (it.kind === "gear") {
       if (it.slot === "weapon") {
         if (it.bonus > p.weapon.bonus) {
@@ -673,6 +717,47 @@ export function movePlayer(state, dx, dy) {
   return events;
 }
 
+/* ---------- the unique hook: snapshot tapes & card catalogue ---------- */
+export function takeSnapshot(state) {
+  const { rng, snapshot, ...rest } = state;
+  const data = structuredClone(rest);
+  data.snapshot = null;
+  return { data, rngState: typeof rng.getState === "function" ? rng.getState() : null };
+}
+
+export function restoreSnapshot(state, snap) {
+  const rng = state.rng;
+  for (const k of Object.keys(state)) delete state[k];
+  const data = structuredClone(snap.data);
+  for (const k of Object.keys(data)) state[k] = data[k];
+  state.rng = rng;
+  if (snap.rngState !== null && typeof rng.setState === "function") rng.setState(snap.rngState);
+  state.snapshot = null;
+  return state;
+}
+
+export function saveSnapshot(state) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  const p = state.player;
+  if (!(p.tapes > 0)) {
+    log(state, "Котушок немає. Шукай касети на полицях.", "dim");
+    events.push({ type: "denied" });
+    return events;
+  }
+  const overwrote = !!state.snapshot;
+  p.tapes--;
+  state.snapshot = takeSnapshot(state);
+  log(state, overwrote
+    ? `Зліпок перезаписано (поверх ${state.depth}, ${p.hp}/${p.maxhp} HP). Котушок: ×${p.tapes}.`
+    : `Зліпок зроблено: поверх ${state.depth}, ${p.hp}/${p.maxhp} HP. Він згорить, щоб повернути тебе після смерті.`, "story");
+  events.push({ type: "snapshot", depth: state.depth, hp: p.hp, maxhp: p.maxhp, overwrote, tapes: p.tapes });
+  state.turn++;
+  enemyTurn(state, events);
+  computeFov(state);
+  return events;
+}
+
 export function usePotion(state, kind) {
   const events = [];
   if (state.status !== "playing") return events;
@@ -747,9 +832,12 @@ export function snapshot(state) {
   const p = state.player;
   return {
     depth: state.depth, status: state.status, turn: state.turn,
-    player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, weapon: p.weapon, armor: p.armor, potions: p.potions },
+    player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, tapes: p.tapes, weapon: p.weapon, armor: p.armor, potions: p.potions },
     enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, awake: e.awake })),
     items: state.items.map(it => ({ ...it })),
+    archive: { ...state.archive },
+    snapshotDepth: state.snapshot ? state.snapshot.data.depth : null,
+    rewinds: state.stats.rewinds || 0,
     score: score(state)
   };
 }

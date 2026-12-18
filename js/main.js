@@ -204,6 +204,12 @@ const SPR = {
     p(8, 6, 5, 4, "#f0d27a"); p(8, 6, 5, 1, "#fff6c4"); p(9, 10, 3, 1, "#b08c3a");
     p(6, 11, 5, 3, "#e8c96b"); p(6, 11, 5, 1, "#fff0a8");
   }),
+  chest: makeSprite((p) => {
+    p(2, 4, 12, 9, "#6b4a2a"); p(2, 4, 12, 2, "#8a6338"); p(3, 8, 10, 5, "#5a3c20");
+    p(6, 7, 4, 4, "#e8c96b"); p(7, 8, 2, 2, "#2a1e13");
+    p(2, 3, 5, 2, "#7a5630"); p(9, 3, 5, 2, "#7a5630"); p(2, 3, 12, 1, "#a67c45");
+    p(1, 12, 14, 1, "#3d2915");
+  }),
   tape: makeSprite((p) => {
     p(1, 4, 14, 9, "#3a4d5e"); p(2, 5, 12, 7, "#e8e2c8"); p(2, 5, 12, 1, "#6be6a5");
     p(4, 7, 2, 2, "#3a4d5e"); p(10, 7, 2, 2, "#3a4d5e"); p(7, 7, 2, 3, "#8b5a3c");
@@ -348,7 +354,9 @@ const sfx = {
   shield() { tone(330, 0.1, "triangle", 0.045); setTimeout(() => tone(440, 0.14, "triangle", 0.04), 85); },
   knife() { tone(760, 0.04, "square", 0.04); setTimeout(() => tone(300, 0.07, "triangle", 0.035), 45); },
   flash() { [705, 940, 1180].forEach((f, i) => setTimeout(() => tone(f, 0.1, "triangle", 0.04), i * 55)); },
-  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); }
+  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); },
+  chest() { tone(520, 0.06, "square", 0.04); setTimeout(() => tone(700, 0.09, "triangle", 0.04), 60); setTimeout(() => tone(300, 0.08, "sawtooth", 0.03), 130); },
+  alarm() { [180, 140, 180].forEach((f, i) => setTimeout(() => tone(f, 0.18, "sawtooth", 0.05, f * 0.8), i * 130)); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -517,6 +525,7 @@ function drawGame(time) {
     if (it.kind === "gold") spr = SPR.gold;
     else if (it.kind === "potion") spr = SPR["potion-" + it.potion];
     else if (it.kind === "tape") spr = SPR.tape;
+    else if (it.kind === "chest") spr = SPR.chest;
     else if (it.kind === "gear") spr = it.slot === "weapon" ? SPR.weapon : SPR.armor;
     if (spr) {
       ctx.save();
@@ -670,7 +679,7 @@ function drawMinimap() {
   // items / enemies seen now
   for (const it of game.items) {
     if (!game.visible.has(C.idx(it.x, it.y))) continue;
-    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
+    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "chest" ? "#d9a45a" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
     mctx.fillRect(it.x * cell + 1, it.y * cell + 1, cell - 2, cell - 2);
   }
   for (const e of game.enemies) {
@@ -832,6 +841,7 @@ const LEGEND_ENTRIES = [
   { spr: SPR.stairs, label: "Сходи вниз" },
   { spr: SPR.fountain, label: "Джерело: +12 HP" },
   { spr: SPR.tape, label: "Котушка зліпка [X]" },
+  { spr: SPR.chest, label: "Скриня: лут + вартові" },
   { spr: SPR["potion-ink"], label: "Сльоза чорнила: телепорт" },
   { spr: CLASS_SPR.beetle, label: "Короїд (міцний)" },
   { spr: CLASS_SPR.wisp, label: "Чорнильний вогник (далеко)" },
@@ -910,6 +920,24 @@ function processEvents(events) {
         effect.shakeUntil = now + 520;
         showBanner("БОС ЛЮТУЄТЬСЯ · КЛИЧЕ ПІДМОГУ");
         addFloat(ev.x, ev.y, "ЛЮТЬ!", "#ff8f7a", true);
+        break;
+      case "bossPhase2":
+        sfx.boss();
+        effect.shakeUntil = now + 620;
+        showBanner("ОСТАННІЙ СПАЛАХ · +2 ВОГНИКИ");
+        addFloat(ev.x, ev.y, "ОСТАННІЙ СПАЛАХ", "#ff8f7a", true);
+        break;
+      case "alarm":
+        sfx.alarm();
+        effect.shakeUntil = now + 480;
+        showBanner("ГНИЛЬ ПРОКИНУЛАСЬ · УСІ ВОРОГИ ЧУЛИ ТЕБЕ");
+        break;
+      case "chest":
+        sfx.chest();
+        break;
+      case "chestOpen":
+        addFloat(ev.x, ev.y, "СКРИНЯ", "#e8c96b", true);
+        showBanner("СКРИНЯ · " + ev.reward + (ev.guards > 0 ? " · ВАРТОВИХ: " + ev.guards : ""));
         break;
       case "enemyBlink":
         if (game.visible.has(C.idx(ev.x, ev.y))) addFloat(ev.x, ev.y, "ТІНЬ", "#8ad7f2");
@@ -1045,6 +1073,7 @@ function startRun(seed) {
   hideOverlay($("startOverlay"));
   hideOverlay($("endOverlay"));
   hideOverlay($("helpOverlay"));
+  hideOverlay($("pageOverlay"));
   $("log").dataset.forceScroll = "1";
   setURL(game.seedStr);
   fitCanvas();
@@ -1156,7 +1185,7 @@ function showEnd() {
   $("endKicker").textContent = won ? "Останній Том урятований" : `забіг обірвано на поверсі ${game.depth}`;
   $("endTitle").innerHTML = won ? 'АРХІВ<br><span class="accent">УРЯТОВАНО</span>' : "ТИ ПАВ";
   $("endText").textContent = won
-    ? "Ти пройшла крізь вісім поверхів гнилі й винесла Останній Том. Пам'ять витримала — і ти теж."
+    ? "Ти пройшла крізь дванадцять поверхів гнилі, здолала трьох босів і винесла Останній Том. Пам'ять витримала — і ти теж."
     : `Гниль перемогла на ${game.depth}-му поверсі. Останній Том лишився внизу, але наступний щур уже прокидається.`;
   const sc = C.score(game);
   $("endScore").textContent = String(sc);
@@ -1413,6 +1442,6 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "3.0.0",
+  version: "3.1.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };

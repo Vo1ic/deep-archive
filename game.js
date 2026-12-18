@@ -6,6 +6,7 @@
 const W = 34;
 const H = 22;
 const MAX_DEPTH = 12;
+const FLOOR_ALARM = 50;
 const FOV_RADIUS = 8;
 
 const T = { WALL: 0, FLOOR: 1, STAIRS: 2, FOUNTAIN: 3, SEALED: 4 };
@@ -25,9 +26,9 @@ const ENEMIES = {
   golem:  { kind: "golem",  name: "Пилоголем",          hp: 22, atk: 7, def: 2, xp: 15, aggro: 6 },
   beetle: { kind: "beetle", name: "Короїд",             hp: 14, atk: 4, def: 3, xp: 8,  aggro: 6 },
   wisp:   { kind: "wisp",   name: "Чорнильний вогник",  hp: 7,  atk: 4, def: 1, xp: 10, aggro: 7, ranged: { min: 2, max: 5, cd: 2, atkMod: 0 } },
-  warden: { kind: "warden", name: "Іржавий Доглядач",   hp: 38, atk: 8, def: 3, xp: 30, aggro: 12, boss: true, summon: "beetle", summonCount: 2, enrageAtk: 1 },
-  brood:  { kind: "brood",  name: "Матка Хробаків",     hp: 56, atk: 10, def: 2, xp: 45, aggro: 12, boss: true, summon: "moth", summonCount: 2, enrageAtk: 2 },
-  boss:   { kind: "boss",   name: "Пліснявий Патріарх", hp: 85, atk: 12, def: 3, xp: 80, aggro: 14, boss: true, summon: "spore", summonCount: 2, enrageAtk: 2 }
+  warden: { kind: "warden", name: "Іржавий Доглядач",   hp: 38, atk: 8, def: 2, xp: 35, aggro: 12, boss: true, summon: "beetle", summonCount: 2, enrageAtk: 1 },
+  brood:  { kind: "brood",  name: "Матка Хробаків",     hp: 70, atk: 12, def: 2, xp: 55, aggro: 12, boss: true, summon: "moth", summonCount: 2, enrageAtk: 2 },
+  boss:   { kind: "boss",   name: "Пліснявий Патріарх", hp: 120, atk: 15, def: 3, xp: 90, aggro: 14, boss: true, summon: "spore", summonCount: 2, enrageAtk: 3 }
 };
 const ENEMY_COUNT = Object.keys(ENEMIES).length;
 
@@ -92,7 +93,7 @@ const CLASSES = {
   badger: {
     id: "badger", name: "Борсук-палітурник", title: "живий щит", sprite: "badger",
     hp: 34, atk: 4, def: 1, tapes: 1, weaponTier: 1, armorTier: 1, fovBonus: 0,
-    ability: { id: "shield", name: "Щит палітурки", desc: "Огортає щитом на 8 шкоди, що поглинає удари до кінця.", cd: 6, glyph: "⛨" }
+    ability: { id: "shield", name: "Щит палітурки", desc: "Оновлює щит до 8 (поглинає удари, не накопичується).", cd: 6, glyph: "⛨" }
   },
   fox: {
     id: "fox", name: "Лисиця-мисливиця", title: "гострий ніж", sprite: "fox",
@@ -258,6 +259,7 @@ function newGame(seed, meta, classId) {
     pageChoices: [],
     classId: cls.id,
     abilityCd: 0,
+    alarmTriggered: false,
     stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 },
     player: {
       x: 0, y: 0,
@@ -404,19 +406,26 @@ function pickEnemyKind(depth, rng) {
 
 function makeEnemy(state, kind, x, y, elite) {
   const def = ENEMIES[kind];
-  const isElite = !!elite && kind !== "boss";
+  const depth = state.depth || 1;
+  const depthHp = def.boss ? 0 : Math.floor((depth - 1) * 0.55);
+  const depthAtk = def.boss ? 0 : Math.floor((depth - 1) / 5);
+  const depthXp = def.boss ? 0 : Math.floor((depth - 1) / 2);
+  const baseHp = def.hp + depthHp;
+  const baseAtk = def.atk + depthAtk;
+  const baseXp = def.xp + depthXp;
+  const isElite = !!elite && !def.boss;
   if (isElite) {
     return {
       id: state.nextEnemyId++, kind, name: "Елітний " + def.name.toLowerCase(), x, y,
-      hp: Math.round(def.hp * 1.6), maxhp: Math.round(def.hp * 1.6), atk: def.atk + 1, def: def.def,
-      xp: Math.round(def.xp * 2.2), aggro: def.aggro, awake: false, elite: true, marked: false,
-      shootCd: 0, blinkCd: 0, enraged: false
+      hp: Math.round(baseHp * 1.6), maxhp: Math.round(baseHp * 1.6), atk: baseAtk + 1, def: def.def,
+      xp: Math.round(baseXp * 2.2), aggro: def.aggro, awake: false, elite: true, marked: false,
+      shootCd: 0, blinkCd: 0, enraged: false, phase2: false
     };
   }
   return {
     id: state.nextEnemyId++, kind, name: def.name, x, y,
-    hp: def.hp, maxhp: def.hp, atk: def.atk, def: def.def, xp: def.xp, aggro: def.aggro, awake: false,
-    elite: false, marked: false, shootCd: 0, blinkCd: 0, enraged: false
+    hp: baseHp, maxhp: baseHp, atk: baseAtk, def: def.def, xp: baseXp, aggro: def.aggro, awake: false,
+    elite: false, marked: false, shootCd: 0, blinkCd: 0, enraged: false, phase2: false
   };
 }
 
@@ -425,7 +434,7 @@ function placeEnemy(state, kind, occupied, roomPool) {
   const pos = pickRoomTile(state, room, occupied, [{ x: state.player.x, y: state.player.y }]);
   if (!pos) return false;
   occupied.add(idx(pos.x, pos.y));
-  const elite = state.depth >= 3 && state.rng() < 0.16;
+  const elite = state.depth >= 3 && state.rng() < 0.2;
   state.enemies.push(makeEnemy(state, kind, pos.x, pos.y, elite));
   return true;
 }
@@ -439,6 +448,7 @@ function generateFloor(state, depth) {
   state.seen = new Set();
   state.visible = new Set();
   state.turn = 0;
+  state.alarmTriggered = false;
   if (!state.nextEnemyId) state.nextEnemyId = 1;
 
   if (!buildLayout(state)) {
@@ -531,7 +541,7 @@ function generateFloor(state, depth) {
   if (isFinal) {
     for (const kind of ["spore", "spore", "wraith", "wraith", "golem", "golem", "wisp"]) placeEnemy(state, kind, occupied, enemyRooms);
   } else if (isBossFloor) {
-    for (let i = 0; i < 6; i++) placeEnemy(state, pickEnemyKind(depth, state.rng), occupied, enemyRooms);
+    for (let i = 0; i < 4; i++) placeEnemy(state, pickEnemyKind(depth, state.rng), occupied, enemyRooms);
   } else {
     const count = Math.min(14, 4 + depth);
     for (let i = 0; i < count; i++) {
@@ -551,7 +561,7 @@ function generateFloor(state, depth) {
   }
 
   // potions
-  const potionCount = isFinal ? 3 : isBossFloor ? 2 : 1 + (state.rng() < 0.55 ? 1 : 0);
+  const potionCount = isFinal ? 3 : isBossFloor ? 2 : 1 + (state.rng() < 0.5 ? 1 : 0);
   for (let i = 0; i < potionCount; i++) {
     const room = rooms[Math.floor(state.rng() * rooms.length)];
     const pos = pickRoomTile(state, room, occupied);
@@ -561,7 +571,7 @@ function generateFloor(state, depth) {
     if (isFinal && i === 0) kind = "heal";
     else {
       const r = state.rng();
-      kind = r < 0.55 ? "heal" : r < 0.67 ? "strength" : r < 0.79 ? "armor" : "ink";
+      kind = r < 0.55 ? "heal" : r < 0.66 ? "strength" : r < 0.77 ? "armor" : "ink";
     }
     state.items.push({ x: pos.x, y: pos.y, kind: "potion", potion: kind });
   }
@@ -580,6 +590,19 @@ function generateFloor(state, depth) {
     }
   }
 
+  // chests: risk/reward containers (one per floor on mid/final floors, otherwise 55%)
+  {
+    const chestChance = (isBossFloor || depth <= 2) ? 0.65 : 0.55;
+    if (state.rng() < chestChance) {
+      const room = rooms[Math.floor(state.rng() * rooms.length)];
+      const pos = pickRoomTile(state, room, occupied);
+      if (pos) {
+        occupied.add(idx(pos.x, pos.y));
+        state.items.push({ x: pos.x, y: pos.y, kind: "chest" });
+      }
+    }
+  }
+
   // one guaranteed equipment upgrade per floor, scaling with depth
   {
     const tier = Math.min(8, 1 + Math.ceil((depth + 1) / 2));
@@ -594,7 +617,7 @@ function generateFloor(state, depth) {
   }
 
   // fountain
-  const fountainChance = isFinal ? 1 : 0.62;
+  const fountainChance = isFinal ? 1 : 0.55;
   if (state.rng() < fountainChance) {
     const room = rooms[Math.floor(state.rng() * Math.max(1, rooms.length - 1))];
     const pos = pickRoomTile(state, room, occupied);
@@ -756,6 +779,26 @@ function triggerBossPhase(state, boss, events) {
   events.push({ type: "bossPhase", x: boss.x, y: boss.y, spawned: spots.length });
 }
 
+function triggerBossPhase2(state, boss, events) {
+  boss.phase2 = true;
+  boss.atk += 2;
+  const spots = freeTilesNear(state, boss.x, boss.y, 3, 2);
+  for (const spot of spots) {
+    const add = makeEnemy(state, "wisp", spot.x, spot.y, false);
+    add.awake = true;
+    state.enemies.push(add);
+  }
+  log(state, `${boss.name}: останній спалах! +2 атаки, кличе двох Чорнильних вогників.`, "story");
+  events.push({ type: "bossPhase2", x: boss.x, y: boss.y, spawned: spots.length });
+}
+
+function checkBossThresholds(state, enemy, events) {
+  const def = ENEMIES[enemy.kind];
+  if (!def || !def.boss || enemy.hp <= 0) return;
+  if (!enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) triggerBossPhase(state, enemy, events);
+  if (enemy.kind === "boss" && !enemy.phase2 && enemy.hp <= enemy.maxhp * 0.25) triggerBossPhase2(state, enemy, events);
+}
+
 function playerAttack(state, enemy, events) {
   const p = state.player;
   const archivalBonus = state.archive[enemy.kind] ? 1 + (p.hunterBonus || 0) : 0;
@@ -770,9 +813,7 @@ function playerAttack(state, enemy, events) {
   } else {
     enemy.awake = true;
     log(state, `Ти б'єш ${enemy.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${enemy.hp}/${enemy.maxhp} HP)`, r.crit ? "good" : "meh");
-    if (ENEMIES[enemy.kind].boss && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
-      triggerBossPhase(state, enemy, events);
-    }
+    checkBossThresholds(state, enemy, events);
   }
 }
 
@@ -833,8 +874,8 @@ function enemyAttack(state, enemy, events) {
     events.push({ type: "thorns", damage: t, x: enemy.x, y: enemy.y });
     if (enemy.hp <= 0) {
       killEnemy(state, enemy, events);
-    } else if (ENEMIES[enemy.kind].boss && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
-      triggerBossPhase(state, enemy, events);
+    } else {
+      checkBossThresholds(state, enemy, events);
     }
   }
 }
@@ -844,6 +885,17 @@ function enemyTurn(state, events) {
   const p = state.player;
   if (state.status !== "playing") return;
   if ((state.abilityCd || 0) > 0) state.abilityCd--;
+  if (!state.alarmTriggered && state.turn >= FLOOR_ALARM) {
+    state.alarmTriggered = true;
+    let woke = 0;
+    for (const e of state.enemies) {
+      if (e.hp > 0 && !e.awake) { e.awake = true; woke++; }
+    }
+    if (woke > 0) {
+      log(state, "Гниль прокидається: усі вороги на поверху почули тебе.", "warn");
+      events.push({ type: "alarm", woke });
+    }
+  }
   const dist = bfsDist(state, p.x, p.y, false);
   const stealth = p.stealthBonus || 0;
   const order = state.enemies.slice();
@@ -927,11 +979,58 @@ function enemyTurn(state, events) {
 }
 
 /* ---------- pickups & tiles ---------- */
+function openChest(state, chest, events) {
+  const p = state.player;
+  const r = state.rng();
+  let reward = "";
+  if (r < 0.42) {
+    const gold = Math.round((18 + state.depth * 4) * (1 + (p.goldBonus || 0)));
+    p.gold += gold;
+    state.stats.goldCollected += gold;
+    reward = `+${gold} металу`;
+    events.push({ type: "chest", kind: "gold", amount: gold, x: chest.x, y: chest.y });
+  } else if (r < 0.72) {
+    const n = 1 + (state.rng() < 0.4 ? 1 : 0);
+    p.potions.heal = (p.potions.heal || 0) + n;
+    reward = `Настій життя ×${n}`;
+    events.push({ type: "chest", kind: "potion", amount: n, x: chest.x, y: chest.y });
+  } else if (r < 0.86) {
+    p.tapes = (p.tapes || 0) + 1;
+    reward = "Котушка зліпка ×1";
+    events.push({ type: "chest", kind: "tape", amount: 1, x: chest.x, y: chest.y });
+  } else {
+    const tier = Math.min(8, 1 + Math.ceil((state.depth + 1) / 2));
+    const slot = state.rng() < 0.5 ? "weapon" : "armor";
+    const row = (slot === "weapon" ? WEAPONS : ARMORS).find(x => x.tier === tier) || WEAPONS[0];
+    if (slot === "weapon") {
+      if (row.bonus > p.weapon.bonus) { p.weapon = { name: row.name, bonus: row.bonus, tier: row.tier }; reward = `${row.name} (+${row.bonus} атк)`; events.push({ type: "equip", slot: "weapon", name: row.name, bonus: row.bonus }); }
+      else { const g = 8 + state.depth * 2; p.gold += g; state.stats.goldCollected += g; reward = `+${g} металу (зброя зайва)`; events.push({ type: "chest", kind: "gold", amount: g, x: chest.x, y: chest.y }); }
+    } else {
+      if (row.bonus > p.armor.bonus) { p.armor = { name: row.name, bonus: row.bonus, tier: row.tier }; reward = `${row.name} (+${row.bonus} зах)`; events.push({ type: "equip", slot: "armor", name: row.name, bonus: row.bonus }); }
+      else { const g = 8 + state.depth * 2; p.gold += g; state.stats.goldCollected += g; reward = `+${g} металу (броня зайва)`; events.push({ type: "chest", kind: "gold", amount: g, x: chest.x, y: chest.y }); }
+    }
+  }
+  const guardCount = 1 + (state.rng() < 0.45 ? 1 : 0);
+  const spots = freeTilesNear(state, chest.x, chest.y, 2, guardCount);
+  for (const spot of spots) {
+    const kind = pickEnemyKind(state.depth, state.rng);
+    const guard = makeEnemy(state, kind, spot.x, spot.y, state.depth >= 3 && state.rng() < 0.3);
+    guard.awake = true;
+    state.enemies.push(guard);
+  }
+  log(state, `Скриня відкрита: ${reward}. Гниль почула тебе — ворогів: ${spots.length}.`, "warn");
+  events.push({ type: "chestOpen", reward, guards: spots.length, x: chest.x, y: chest.y });
+}
+
 function pickupAt(state, x, y, events) {
   const p = state.player;
   const here = state.items.filter(it => it.x === x && it.y === y);
   if (!here.length) return;
   for (const it of here) {
+    if (it.kind === "chest") {
+      openChest(state, it, events);
+      continue;
+    }
     if (it.kind === "gold") {
       const gain = Math.round(it.amount * (1 + (p.goldBonus || 0)));
       p.gold += gain;
@@ -1124,8 +1223,8 @@ function useAbility(state) {
     events.push({ type: "ability", ability: "mark", name: ability.name, x: target.x, y: target.y, targetKind: target.kind });
     did = true;
   } else if (ability.id === "shield") {
-    p.shield = (p.shield || 0) + 8;
-    log(state, `Щит палітурки: +8 щита (тепер ${p.shield}).`, "good");
+    p.shield = Math.max(p.shield || 0, 8);
+    log(state, `Щит палітурки: щит оновлено до ${p.shield}.`, "good");
     events.push({ type: "ability", ability: "shield", name: ability.name });
     did = true;
   } else if (ability.id === "knife") {
@@ -1139,7 +1238,7 @@ function useAbility(state) {
     log(state, `Ніж цензора влучає в ${t.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${Math.max(0, t.hp)}/${t.maxhp} HP).`, r.crit ? "good" : "meh");
     events.push({ type: "ability", ability: "knife", name: ability.name, x: t.x, y: t.y, damage: r.damage, crit: r.crit, targetKind: t.kind });
     if (t.hp <= 0) killEnemy(state, t, events);
-    else if (ENEMIES[t.kind].boss && !t.enraged && t.hp <= t.maxhp * 0.5) triggerBossPhase(state, t, events);
+    else checkBossThresholds(state, t, events);
     did = true;
   } else if (ability.id === "flash") {
     if (!visibleFoes.length) { log(state, "Немає видимих ворогів для спалаху.", "dim"); events.push({ type: "denied" }); return events; }
@@ -1152,7 +1251,7 @@ function useAbility(state) {
       log(state, `Спалах знання б'є ${e.name.toLowerCase()}: −${dmg}.`, "good");
       events.push({ type: "abilityHit", ability: "flash", x: e.x, y: e.y, damage: dmg, kind: e.kind });
       if (e.hp <= 0) killEnemy(state, e, events);
-      else if (ENEMIES[e.kind].boss && !e.enraged && e.hp <= e.maxhp * 0.5) triggerBossPhase(state, e, events);
+      else checkBossThresholds(state, e, events);
     }
     did = true;
   }
@@ -1199,10 +1298,11 @@ function usePotion(state, kind) {
     const candidates = [];
     for (let i = 0; i < W * H; i++) {
       const t = state.tiles[i];
-      if (t === T.WALL || t === T.STAIRS || t === T.SEALED) continue;
+      if (t === T.WALL || t === T.STAIRS || t === T.SEALED || t === T.FOUNTAIN) continue;
       const x = i % W, y = Math.floor(i / W);
       if (x === p.x && y === p.y) continue;
       if (enemyAt(state, x, y)) continue;
+      if (state.items.some(it => it.x === x && it.y === y)) continue;
       candidates.push({ x, y });
     }
     if (candidates.length) {
@@ -1260,7 +1360,7 @@ function snapshot(state) {
   return {
     depth: state.depth, status: state.status, turn: state.turn, classId: state.classId,
     player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, tapes: p.tapes, shield: p.shield || 0, abilityCd: state.abilityCd || 0, weapon: p.weapon, armor: p.armor, potions: p.potions },
-    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, atk: e.atk, elite: !!e.elite, marked: !!e.marked, awake: e.awake, enraged: !!e.enraged })),
+    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, atk: e.atk, elite: !!e.elite, marked: !!e.marked, awake: e.awake, enraged: !!e.enraged, phase2: !!e.phase2 })),
     items: state.items.map(it => ({ ...it })),
     archive: { ...state.archive },
     pages: [...(state.pages || [])],
@@ -1268,13 +1368,14 @@ function snapshot(state) {
     snapshotDepth: state.snapshot ? state.snapshot.data.depth : null,
     bossKind: state.bossKind || null,
     sealedStairs: state.sealedStairs ? { ...state.sealedStairs } : null,
+    alarmTriggered: !!state.alarmTriggered,
     biome: biomeForDepth(state.depth).id,
     rewinds: state.stats.rewinds || 0,
     score: score(state)
   };
 }
 
-const C = { W, H, MAX_DEPTH, FOV_RADIUS, T, POTIONS, ENEMIES, ENEMY_COUNT, WEAPONS, ARMORS, PAGES, BIOMES, biomeForDepth, CLASSES, rollPageChoices, choosePage, idx, inBounds, chebyshev, hashSeed, makeRng, tileAt, walkable, enemyAt, getAttack, getDefense, xpToNext, score, log, newGame, reachableCount, generateFloor, computeFov, waitTurn, movePlayer, takeSnapshot, restoreSnapshot, saveSnapshot, useAbility, usePotion, stepToward, snapshot };
+const C = { W, H, MAX_DEPTH, FLOOR_ALARM, FOV_RADIUS, T, POTIONS, ENEMIES, ENEMY_COUNT, WEAPONS, ARMORS, PAGES, BIOMES, biomeForDepth, CLASSES, rollPageChoices, choosePage, idx, inBounds, chebyshev, hashSeed, makeRng, tileAt, walkable, enemyAt, getAttack, getDefense, xpToNext, score, log, newGame, reachableCount, generateFloor, computeFov, waitTurn, movePlayer, takeSnapshot, restoreSnapshot, saveSnapshot, useAbility, usePotion, stepToward, snapshot };
 
 /* ============================================================
    ГЛИБИНИ АРХІВУ — UI, рендер, звук, ввід
@@ -1480,6 +1581,12 @@ const SPR = {
     p(8, 6, 5, 4, "#f0d27a"); p(8, 6, 5, 1, "#fff6c4"); p(9, 10, 3, 1, "#b08c3a");
     p(6, 11, 5, 3, "#e8c96b"); p(6, 11, 5, 1, "#fff0a8");
   }),
+  chest: makeSprite((p) => {
+    p(2, 4, 12, 9, "#6b4a2a"); p(2, 4, 12, 2, "#8a6338"); p(3, 8, 10, 5, "#5a3c20");
+    p(6, 7, 4, 4, "#e8c96b"); p(7, 8, 2, 2, "#2a1e13");
+    p(2, 3, 5, 2, "#7a5630"); p(9, 3, 5, 2, "#7a5630"); p(2, 3, 12, 1, "#a67c45");
+    p(1, 12, 14, 1, "#3d2915");
+  }),
   tape: makeSprite((p) => {
     p(1, 4, 14, 9, "#3a4d5e"); p(2, 5, 12, 7, "#e8e2c8"); p(2, 5, 12, 1, "#6be6a5");
     p(4, 7, 2, 2, "#3a4d5e"); p(10, 7, 2, 2, "#3a4d5e"); p(7, 7, 2, 3, "#8b5a3c");
@@ -1624,7 +1731,9 @@ const sfx = {
   shield() { tone(330, 0.1, "triangle", 0.045); setTimeout(() => tone(440, 0.14, "triangle", 0.04), 85); },
   knife() { tone(760, 0.04, "square", 0.04); setTimeout(() => tone(300, 0.07, "triangle", 0.035), 45); },
   flash() { [705, 940, 1180].forEach((f, i) => setTimeout(() => tone(f, 0.1, "triangle", 0.04), i * 55)); },
-  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); }
+  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); },
+  chest() { tone(520, 0.06, "square", 0.04); setTimeout(() => tone(700, 0.09, "triangle", 0.04), 60); setTimeout(() => tone(300, 0.08, "sawtooth", 0.03), 130); },
+  alarm() { [180, 140, 180].forEach((f, i) => setTimeout(() => tone(f, 0.18, "sawtooth", 0.05, f * 0.8), i * 130)); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -1793,6 +1902,7 @@ function drawGame(time) {
     if (it.kind === "gold") spr = SPR.gold;
     else if (it.kind === "potion") spr = SPR["potion-" + it.potion];
     else if (it.kind === "tape") spr = SPR.tape;
+    else if (it.kind === "chest") spr = SPR.chest;
     else if (it.kind === "gear") spr = it.slot === "weapon" ? SPR.weapon : SPR.armor;
     if (spr) {
       ctx.save();
@@ -1946,7 +2056,7 @@ function drawMinimap() {
   // items / enemies seen now
   for (const it of game.items) {
     if (!game.visible.has(C.idx(it.x, it.y))) continue;
-    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
+    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "chest" ? "#d9a45a" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
     mctx.fillRect(it.x * cell + 1, it.y * cell + 1, cell - 2, cell - 2);
   }
   for (const e of game.enemies) {
@@ -2108,6 +2218,7 @@ const LEGEND_ENTRIES = [
   { spr: SPR.stairs, label: "Сходи вниз" },
   { spr: SPR.fountain, label: "Джерело: +12 HP" },
   { spr: SPR.tape, label: "Котушка зліпка [X]" },
+  { spr: SPR.chest, label: "Скриня: лут + вартові" },
   { spr: SPR["potion-ink"], label: "Сльоза чорнила: телепорт" },
   { spr: CLASS_SPR.beetle, label: "Короїд (міцний)" },
   { spr: CLASS_SPR.wisp, label: "Чорнильний вогник (далеко)" },
@@ -2186,6 +2297,24 @@ function processEvents(events) {
         effect.shakeUntil = now + 520;
         showBanner("БОС ЛЮТУЄТЬСЯ · КЛИЧЕ ПІДМОГУ");
         addFloat(ev.x, ev.y, "ЛЮТЬ!", "#ff8f7a", true);
+        break;
+      case "bossPhase2":
+        sfx.boss();
+        effect.shakeUntil = now + 620;
+        showBanner("ОСТАННІЙ СПАЛАХ · +2 ВОГНИКИ");
+        addFloat(ev.x, ev.y, "ОСТАННІЙ СПАЛАХ", "#ff8f7a", true);
+        break;
+      case "alarm":
+        sfx.alarm();
+        effect.shakeUntil = now + 480;
+        showBanner("ГНИЛЬ ПРОКИНУЛАСЬ · УСІ ВОРОГИ ЧУЛИ ТЕБЕ");
+        break;
+      case "chest":
+        sfx.chest();
+        break;
+      case "chestOpen":
+        addFloat(ev.x, ev.y, "СКРИНЯ", "#e8c96b", true);
+        showBanner("СКРИНЯ · " + ev.reward + (ev.guards > 0 ? " · ВАРТОВИХ: " + ev.guards : ""));
         break;
       case "enemyBlink":
         if (game.visible.has(C.idx(ev.x, ev.y))) addFloat(ev.x, ev.y, "ТІНЬ", "#8ad7f2");
@@ -2321,6 +2450,7 @@ function startRun(seed) {
   hideOverlay($("startOverlay"));
   hideOverlay($("endOverlay"));
   hideOverlay($("helpOverlay"));
+  hideOverlay($("pageOverlay"));
   $("log").dataset.forceScroll = "1";
   setURL(game.seedStr);
   fitCanvas();
@@ -2432,7 +2562,7 @@ function showEnd() {
   $("endKicker").textContent = won ? "Останній Том урятований" : `забіг обірвано на поверсі ${game.depth}`;
   $("endTitle").innerHTML = won ? 'АРХІВ<br><span class="accent">УРЯТОВАНО</span>' : "ТИ ПАВ";
   $("endText").textContent = won
-    ? "Ти пройшла крізь вісім поверхів гнилі й винесла Останній Том. Пам'ять витримала — і ти теж."
+    ? "Ти пройшла крізь дванадцять поверхів гнилі, здолала трьох босів і винесла Останній Том. Пам'ять витримала — і ти теж."
     : `Гниль перемогла на ${game.depth}-му поверсі. Останній Том лишився внизу, але наступний щур уже прокидається.`;
   const sc = C.score(game);
   $("endScore").textContent = String(sc);
@@ -2689,7 +2819,7 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "3.0.0",
+  version: "3.1.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };
 

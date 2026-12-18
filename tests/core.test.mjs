@@ -439,7 +439,7 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   // place boss next to player in arena for a clean win test
   const w = blankArena();
   w.depth = MAX_DEPTH;
-  w.enemies = [makeFoe("boss", 6, 5, { hp: 3, maxhp: 70, awake: true })];
+  w.enemies = [makeFoe("boss", 6, 5, { hp: 2, maxhp: C.ENEMIES.boss.hp, awake: true })];
   w.rng = fixedRng([0.99, 0.5]);
   const scoreBefore = score(w);
   const ev = movePlayer(w, 1, 0);
@@ -792,13 +792,14 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   const b = blankArena();
   b.depth = 8;
   b.player.x = 5; b.player.y = 5;
-  const boss = makeFoe("boss", 6, 5, { hp: 40, maxhp: 70, awake: true });
+  const bMax = C.ENEMIES.boss.hp;
+  const boss = makeFoe("boss", 6, 5, { hp: Math.floor(bMax / 2) + 2, maxhp: bMax, enraged: false, awake: true });
   b.enemies = [boss];
-  b.rng = fixedRng([0.99, 0.05, 0.5]); // crit: base (5-3+1)=3 -> 6 dmg -> hp 34 <= 35
+  b.rng = fixedRng([0.99, 0.05, 0.5]); // crit: base (5-4+1)=2 -> 4 dmg -> below half
   ev = movePlayer(b, 1, 0);
   ok(ev.some(e => e.type === "bossPhase"), "boss phase event at half hp");
   eq(boss.enraged, true, "boss marked enraged");
-  eq(boss.atk, C.ENEMIES.boss.atk + 2, "boss gains +2 attack on enrage");
+  eq(boss.atk, C.ENEMIES.boss.atk + C.ENEMIES.boss.enrageAtk, "boss gains enrage attack bonus");
   eq(b.enemies.length, 3, "boss summons two spores");
   ok(b.enemies.filter(e => e.kind === "spore").length === 2, "summoned enemies are spores");
   ok(b.log.some(l => l.text.includes("лютується")), "boss phase logged");
@@ -997,13 +998,14 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   const wb = blankArena();
   wb.classId = "archivist"; wb.depth = 4; wb.abilityCd = 0;
   wb.player.x = 5; wb.player.y = 5;
-  const wbBoss = makeFoe("warden", 6, 5, { hp: 20, maxhp: 38, awake: true });
+  const wbMax = C.ENEMIES.warden.hp;
+  const wbBoss = makeFoe("warden", 6, 5, { hp: Math.floor(wbMax / 2) + 2, maxhp: wbMax, awake: true });
   wb.enemies = [wbBoss];
-  wb.rng = fixedRng([0.99, 0.05]); // crit: atk 5 - def 3 + 1 = 3 -> 6 dmg -> hp 14 <= 19
+  wb.rng = fixedRng([0.99, 0.05]); // crit: atk 5 - def 3 + 1 = 3 -> 6 dmg -> below half
   let ev = movePlayer(wb, 1, 0);
   ok(ev.some(e => e.type === "bossPhase"), "warden enrage event");
   eq(wbBoss.enraged, true, "warden enraged");
-  eq(wbBoss.atk, 9, "warden enrage +1 attack (8 -> 9)");
+  eq(wbBoss.atk, C.ENEMIES.warden.atk + C.ENEMIES.warden.enrageAtk, "warden enrage attack bonus");
   ok(wb.enemies.filter(e => e.kind === "beetle").length === 2, "warden summons two beetles");
 
   // killing a mid-boss unseals stairs, rewards gold & a tape, does not win
@@ -1156,6 +1158,118 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   const gear = last.items.find(it => it.kind === "gear");
   ok(!!gear, "final floor places a gear drop");
   eq(gear.tier, 8, "final floor gear is tier 8");
+}
+
+// ---------- 26. difficulty pass: scaling, shield cap, alarm, phase 2, chests ----------
+{
+  // enemy depth scaling (non-boss)
+  for (const seed of [1, 2, 3, 4]) {
+    const g = newGame("scale-" + seed);
+    C.generateFloor(g, 10);
+    const normals = g.enemies.filter(e => !C.ENEMIES[e.kind].boss && !e.elite);
+    ok(normals.length > 0, "normal enemies present on depth 10");
+    for (const e of normals) {
+      const def = C.ENEMIES[e.kind];
+      eq(e.maxhp, def.hp + Math.floor((10 - 1) * 0.55), "depth hp scaling");
+      eq(e.atk, def.atk + Math.floor((10 - 1) / 5), "depth attack scaling");
+      eq(e.xp, def.xp + Math.floor((10 - 1) / 2), "depth xp scaling");
+    }
+  }
+  const g1 = newGame("scale-1"); C.generateFloor(g1, 1);
+  for (const e of g1.enemies) {
+    if (!e.elite) ok(e.maxhp >= C.ENEMIES[e.kind].hp, "depth 1 no scaling below base");
+  }
+  // bosses do not use depth scaling (fixed tuned stats)
+  const gb = newGame("scale-boss"); C.generateFloor(gb, 12);
+  const fb = gb.enemies.find(e => e.kind === "boss");
+  eq(fb.maxhp, C.ENEMIES.boss.hp, "final boss has fixed tuned hp");
+  eq(fb.atk, C.ENEMIES.boss.atk, "final boss has fixed tuned attack");
+
+  // badger shield no longer stacks infinitely
+  const b = blankArena();
+  b.classId = "badger"; b.abilityCd = 0; b.enemies = []; b.rng = fixedRng([0.5]);
+  C.useAbility(b);
+  eq(b.player.shield, 8, "shield starts at 8");
+  b.player.shield = 3; b.abilityCd = 0;
+  C.useAbility(b);
+  eq(b.player.shield, 8, "shield refreshes to 8, does not stack to 11");
+  b.player.shield = 12; b.abilityCd = 0;
+  C.useAbility(b);
+  eq(b.player.shield, 12, "shield never decreases when refreshing");
+
+  // floor alarm: after FLOOR_ALARM turns all sleeping enemies wake
+  const al = blankArena();
+  al.player.x = 5; al.player.y = 5;
+  const sleeper = makeFoe("golem", 25, 15, { awake: false });
+  al.enemies = [sleeper];
+  al.rng = fixedRng([0.5]);
+  al.turn = C.FLOOR_ALARM;
+  const aev = C.waitTurn(al);
+  ok(aev.some(e => e.type === "alarm" && e.woke === 1), "alarm event wakes sleepers");
+  eq(sleeper.awake, true, "far enemy woken by alarm");
+  eq(al.alarmTriggered, true, "alarm fires once per floor");
+  ok(al.log.some(l => l.text.includes("Гниль прокидається")), "alarm logged");
+  // does not fire again
+  al.rng = fixedRng([0.5]);
+  ok(!C.waitTurn(al).some(e => e.type === "alarm"), "alarm does not repeat");
+
+  // final boss second phase at 25% hp
+  const p2 = blankArena();
+  p2.depth = C.MAX_DEPTH; p2.player.x = 5; p2.player.y = 5;
+  const bm = C.ENEMIES.boss.hp;
+  const fb2 = makeFoe("boss", 6, 5, { hp: Math.floor(bm * 0.25) + 2, maxhp: bm, atk: C.ENEMIES.boss.atk + C.ENEMIES.boss.enrageAtk, enraged: true, phase2: false, awake: true });
+  p2.enemies = [fb2];
+  p2.rng = fixedRng([0.99, 0.05]); // crit: base (5-4+1)=2 -> 4 dmg -> below 25%
+  const p2ev = movePlayer(p2, 1, 0);
+  ok(p2ev.some(e => e.type === "bossPhase2"), "boss phase2 event at 25% hp");
+  eq(fb2.phase2, true, "phase2 flag set");
+  eq(fb2.atk, C.ENEMIES.boss.atk + C.ENEMIES.boss.enrageAtk + 2, "phase2 adds +2 attack on top of enrage");
+  ok(p2.enemies.filter(e => e.kind === "wisp").length === 2, "phase2 summons two wisps");
+  // phase2 does not repeat
+  p2.enemies = [fb2];
+  fb2.hp = 20;
+  p2.rng = fixedRng([0.99, 0.5]);
+  const p2ev2 = movePlayer(p2, 1, 0);
+  ok(!p2ev2.some(e => e.type === "bossPhase2"), "phase2 fires only once");
+
+  // chest: gives reward, spawns 1-2 awake guards, disappears
+  const ch = blankArena();
+  ch.player.x = 5; ch.player.y = 5;
+  ch.items = [{ x: 6, y: 5, kind: "chest" }];
+  ch.rng = fixedRng([0.1, 0.5, 0.2, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]); // gold reward, 1 guard
+  const goldBefore = ch.player.gold;
+  const cev = movePlayer(ch, 1, 0);
+  ok(cev.some(e => e.type === "chestOpen"), "chestOpen event");
+  ok(cev.some(e => e.type === "chest" && e.kind === "gold"), "chest gold reward event");
+  ok(ch.player.gold > goldBefore, "chest gold added");
+  ok(ch.enemies.length >= 1 && ch.enemies.length <= 2, "chest spawns 1-2 guards");
+  ok(ch.enemies.every(e => e.awake), "chest guards are awake");
+  eq(ch.items.some(it => it.kind === "chest"), false, "chest removed after opening");
+  ok(ch.log.some(l => l.text.includes("Скриня відкрита")), "chest opening logged");
+  // chest can give a tape
+  const ch2 = blankArena();
+  ch2.player.x = 5; ch2.player.y = 5; ch2.player.tapes = 1;
+  ch2.items = [{ x: 6, y: 5, kind: "chest" }];
+  ch2.rng = fixedRng([0.8, 0.9, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]); // tape reward (0.72..0.86)
+  movePlayer(ch2, 1, 0);
+  eq(ch2.player.tapes, 2, "chest tape reward adds a tape");
+  // ink potion never lands on items or fountains
+  const ink = blankArena();
+  ink.player.x = 5; ink.player.y = 5; ink.player.potions.ink = 1;
+  ink.items = []; 
+  // fill every floor tile with a gold item except a few? too heavy; just test on generated floor: teleport never lands on item/fountain
+  const g5 = newGame("ink-safe");
+  g5.player.potions.ink = 1;
+  let landedBad = false;
+  for (let tries = 0; tries < 10 && g5.player.potions.ink > 0; tries++) {
+    const itemsBefore = new Set(g5.items.map(it => `${it.x},${it.y}`));
+    C.usePotion(g5, "ink");
+    // find new position from log event? use snapshot pos and check old set if same tile had item originally
+    const key = `${g5.player.x},${g5.player.y}`;
+    if (itemsBefore.has(key) || g5.tiles[C.idx(g5.player.x, g5.player.y)] === T.FOUNTAIN) landedBad = true;
+    g5.player.potions.ink = 1;
+  }
+  eq(landedBad, false, "ink potion avoids item and fountain tiles");
 }
 
 // ---------- 13. fixed action script determinism ----------

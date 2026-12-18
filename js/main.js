@@ -21,6 +21,93 @@ function makeSprite(draw) {
   draw(p, g);
   return c;
 }
+/* class sprites */
+const CLASS_SPR = {
+  rat: makeSprite((p) => {
+    p(1, 9, 4, 1, "#d98b8b"); p(2, 10, 3, 1, "#b06f72");
+    p(7, 4, 2, 2, "#7e655f"); p(8, 5, 1, 1, "#e59a8f");
+    p(4, 5, 5, 2, "#9aab9c"); p(4, 7, 8, 4, "#a7b8a8"); p(4, 10, 8, 1, "#6e8377");
+    p(7, 5, 2, 1, "#bccabc");
+    p(10, 5, 2, 2, "#7e655f"); p(11, 6, 1, 1, "#e59a8f");
+    p(10, 7, 4, 3, "#b3c3b2"); p(9, 7, 1, 3, "#8fa192");
+    p(13, 8, 1, 1, "#2a1a1a"); p(13, 8, 1, 1, "#6be6a5"); p(14, 9, 1, 1, "#e59a8f");
+    p(5, 11, 2, 2, "#5d7168"); p(9, 11, 2, 2, "#5d7168");
+  }),
+  badger: makeSprite((p) => {
+    p(2, 8, 3, 2, "#8d8d8d");
+    p(4, 5, 8, 6, "#6f6f6f"); p(4, 9, 8, 2, "#4f4f4f");
+    p(9, 4, 5, 5, "#8a8a8a");
+    p(11, 3, 2, 2, "#555555");
+    p(9, 4, 2, 5, "#f2f2f2"); p(10, 4, 2, 5, "#f2f2f2");
+    p(9, 6, 2, 3, "#2a2a2a"); p(10, 6, 1, 2, "#2a2a2a");
+    p(13, 7, 1, 1, "#e8c96b");
+    p(14, 8, 1, 1, "#2a2a2a");
+    p(6, 11, 2, 2, "#3a3a3a"); p(9, 11, 2, 2, "#3a3a3a");
+    p(4, 5, 4, 1, "#9a9a9a");
+  }),
+  fox: makeSprite((p) => {
+    p(1, 7, 4, 3, "#e0703a"); p(1, 9, 4, 1, "#f2e8c9");
+    p(4, 6, 7, 5, "#e8863f"); p(4, 9, 7, 2, "#c96a2c");
+    p(9, 4, 5, 5, "#e8863f");
+    p(9, 2, 2, 3, "#e0703a"); p(12, 2, 2, 3, "#e0703a");
+    p(10, 7, 4, 2, "#f2e8c9");
+    p(11, 6, 1, 1, "#2a1a1a"); p(12, 6, 1, 1, "#2a1a1a");
+    p(14, 8, 1, 1, "#2a1a1a");
+    p(5, 11, 2, 2, "#3a241a"); p(9, 11, 2, 2, "#3a241a");
+    p(5, 6, 4, 1, "#f2a65a");
+  }),
+  owl: makeSprite((p) => {
+    p(4, 4, 8, 8, "#8a6f4c"); p(3, 5, 10, 5, "#a08259");
+    p(5, 5, 6, 4, "#d9c9a3");
+    p(5, 3, 2, 2, "#6b5438"); p(9, 3, 2, 2, "#6b5438");
+    p(6, 6, 2, 2, "#ffd166"); p(9, 6, 2, 2, "#ffd166");
+    p(7, 7, 1, 1, "#2a1a1a"); p(9, 7, 1, 1, "#2a1a1a");
+    p(7, 8, 2, 1, "#ffb86c");
+    p(5, 9, 6, 2, "#6b5438");
+    p(2, 7, 2, 4, "#6b5438"); p(12, 7, 2, 4, "#6b5438");
+    p(6, 12, 1, 2, "#ffb86c"); p(9, 12, 1, 2, "#ffb86c");
+  }),
+  beetle: makeSprite((p) => {
+    p(4, 3, 8, 8, "#4a3624"); p(5, 2, 6, 2, "#5c4530");
+    p(7, 3, 2, 8, "#2a1e13");
+    p(5, 4, 1, 2, "#8a6a45"); p(10, 4, 1, 2, "#8a6a45");
+    p(6, 11, 4, 2, "#2a1e13");
+    p(6, 10, 1, 1, "#ffd166"); p(9, 10, 1, 1, "#ffd166");
+    p(2, 5, 2, 1, "#2a1e13"); p(2, 7, 2, 1, "#2a1e13"); p(2, 9, 2, 1, "#2a1e13");
+    p(12, 5, 2, 1, "#2a1e13"); p(12, 7, 2, 1, "#2a1e13"); p(12, 9, 2, 1, "#2a1e13");
+    p(4, 12, 1, 2, "#2a1e13"); p(11, 12, 1, 2, "#2a1e13");
+  }),
+  wisp: makeSprite((p) => {
+    p(6, 2, 4, 2, "#bff3ff"); p(4, 4, 8, 5, "#8ad7f2"); p(5, 9, 6, 3, "#5aa9d6");
+    p(7, 2, 2, 4, "#ffffff"); p(6, 5, 2, 2, "#ffffff");
+    p(3, 6, 2, 1, "#8ad7f2"); p(11, 5, 2, 1, "#8ad7f2");
+    p(5, 12, 2, 2, "#5aa9d6"); p(8, 11, 2, 3, "#4386b3"); p(10, 13, 1, 1, "#8ad7f2");
+    p(6, 7, 1, 1, "#0b1f2e"); p(9, 7, 1, 1, "#0b1f2e");
+  }),
+  warden: makeSprite((p) => {
+    p(5, 2, 6, 4, "#7a4a2a"); p(6, 1, 4, 2, "#a3643a");
+    p(6, 4, 1, 1, "#ffd166"); p(9, 4, 1, 1, "#ffd166");
+    p(4, 6, 8, 5, "#8a5a34"); p(5, 7, 2, 3, "#a3643a");
+    p(2, 6, 2, 5, "#6b4226"); p(12, 6, 2, 5, "#6b4226");
+    p(5, 11, 2, 3, "#5c3820"); p(9, 11, 2, 3, "#5c3820");
+    p(6, 8, 4, 3, "#e8c96b"); p(7, 9, 2, 1, "#2a1e13");
+    p(3, 8, 1, 2, "#ff8f7a"); p(10, 7, 1, 2, "#c96a2c");
+  }),
+  brood: makeSprite((p) => {
+    p(5, 2, 6, 3, "#8a5a2a"); p(6, 1, 2, 2, "#c98b4a"); p(9, 1, 2, 2, "#c98b4a");
+    p(3, 5, 10, 5, "#7a4a2a"); p(4, 10, 8, 3, "#a3643a"); p(5, 13, 6, 2, "#7a4a2a");
+    p(5, 6, 2, 2, "#ffd166"); p(9, 6, 2, 2, "#ffd166");
+    p(7, 7, 2, 2, "#2a1410");
+    p(4, 7, 1, 1, "#e8c96b"); p(6, 9, 1, 1, "#e8c96b"); p(9, 9, 1, 1, "#e8c96b"); p(11, 8, 1, 1, "#e8c96b");
+    p(2, 8, 2, 1, "#5c3820"); p(12, 8, 2, 1, "#5c3820");
+    p(5, 5, 6, 1, "#c98b4a");
+  }),
+  "potion-ink": makeSprite((p) => {
+    p(7, 2, 2, 2, "#6b4a8a"); p(7, 4, 2, 2, "#b8c9bc"); p(5, 6, 6, 5, "#b8c9bc"); p(6, 11, 4, 1, "#b8c9bc");
+    p(5, 8, 6, 3, "#8a6fd1"); p(6, 11, 4, 1, "#8a6fd1"); p(6, 8, 2, 1, "#c9b3ff"); p(7, 5, 1, 1, "#e8f2ea");
+  })
+};
+
 const potionSprite = (color, hi) => makeSprite((p) => {
   p(7, 2, 2, 2, "#7a5c3e");
   p(7, 4, 2, 2, "#b8c9bc");
@@ -102,6 +189,7 @@ const SPR = {
   "potion-heal": potionSprite("#6be6a5", "#c8ffe2"),
   "potion-strength": potionSprite("#ffb86c", "#ffe0b8"),
   "potion-armor": potionSprite("#8ad7f2", "#d4f3ff"),
+  "potion-ink": CLASS_SPR["potion-ink"],
   weapon: makeSprite((p) => {
     p(7, 1, 2, 9, "#d7e2d8"); p(8, 1, 1, 9, "#9fb2a6"); p(6, 2, 1, 8, "#f2f8f2");
     p(5, 10, 6, 1, "#e8c96b"); p(7, 11, 2, 4, "#7a5c3e"); p(6, 14, 4, 1, "#5c4129");
@@ -133,7 +221,8 @@ const SPR = {
 };
 
 const ENEMY_SPR = {
-  worm: SPR.worm, moth: SPR.moth, spore: SPR.spore, wraith: SPR.wraith, golem: SPR.golem, boss: SPR.boss
+  worm: SPR.worm, moth: SPR.moth, spore: SPR.spore, wraith: SPR.wraith, golem: SPR.golem, boss: SPR.boss,
+  beetle: CLASS_SPR.beetle, wisp: CLASS_SPR.wisp, warden: CLASS_SPR.warden, brood: CLASS_SPR.brood
 };
 
 /* ---------- state ---------- */
@@ -150,7 +239,9 @@ let lastHpShown = -1;
 const STORE_BEST = "deeparchive.best.v1";
 const STORE_MUTE = "deeparchive.mute.v1";
 const STORE_META = "deeparchive.meta.v1";
+const STORE_CLASS = "deeparchive.class.v1";
 let meta = { archive: {}, keepPage: null };
+let selectedClass = "archivist";
 
 function loadMeta() {
   try {
@@ -252,7 +343,12 @@ const sfx = {
   archive() { tone(700, 0.05, "triangle", 0.035); setTimeout(() => tone(930, 0.07, "triangle", 0.03), 50); },
   rewind() { tone(520, 0.2, "sine", 0.045, 130); setTimeout(() => tone(260, 0.22, "triangle", 0.04, 520), 120); setTimeout(() => tone(120, 0.2, "sawtooth", 0.04), 230); },
   page() { tone(587, 0.09, "triangle", 0.04); setTimeout(() => tone(880, 0.12, "triangle", 0.04), 80); setTimeout(() => tone(1175, 0.16, "sine", 0.035), 170); },
-  boss() { tone(110, 0.3, "sawtooth", 0.055, 70); setTimeout(() => tone(82, 0.4, "square", 0.05, 55), 140); }
+  boss() { tone(110, 0.3, "sawtooth", 0.055, 70); setTimeout(() => tone(82, 0.4, "square", 0.05, 55), 140); },
+  mark() { tone(640, 0.06, "sine", 0.04); setTimeout(() => tone(940, 0.09, "sine", 0.035), 55); },
+  shield() { tone(330, 0.1, "triangle", 0.045); setTimeout(() => tone(440, 0.14, "triangle", 0.04), 85); },
+  knife() { tone(760, 0.04, "square", 0.04); setTimeout(() => tone(300, 0.07, "triangle", 0.035), 45); },
+  flash() { [705, 940, 1180].forEach((f, i) => setTimeout(() => tone(f, 0.1, "triangle", 0.04), i * 55)); },
+  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -284,17 +380,27 @@ function updateCamera() {
 }
 
 /* ---------- map rendering ---------- */
-const PAL_VIS = {
-  floorA: "#122b20", floorB: "#0f251b", floorDot: "#1a3d2d", floorLine: "#0c1f17",
-  wall: "#294f3d", wallTop: "#3e735a", wallShade: "#152c22", wallInner: "#1f3e30",
-  stairA: "#6be6a5", stairB: "#4fc492", stairC: "#3fa77a", stairD: "#2f805f",
-  stone: "#3a5547", stoneHi: "#567a67", water: "#2f7f97", waterHi: "#8ad7f2"
-};
-const PAL_MEM = {
-  floorA: "#091711", floorB: "#08140f", floorDot: "#0c1f17", floorLine: "#07120d",
-  wall: "#132a1f", wallTop: "#1b3a2c", wallShade: "#0a1711", wallInner: "#0f2119",
-  stairA: "#2b6049", stairB: "#255440", stairC: "#1f4837", stairD: "#183b2d",
-  stone: "#1d3329", stoneHi: "#29473a", water: "#1d4554", waterHi: "#336e82"
+const BIOME_PALETTES = {
+  green: {
+    bg: "#050d0a", glow: "107,230,165",
+    vis: { floorA: "#122b20", floorB: "#0f251b", floorDot: "#1a3d2d", wall: "#294f3d", wallTop: "#3e735a", wallShade: "#152c22", wallInner: "#1f3e30", stairA: "#6be6a5", stairB: "#4fc492", stairC: "#3fa77a", stairD: "#2f805f", stone: "#3a5547", stoneHi: "#567a67", water: "#2f7f97", waterHi: "#8ad7f2", sealed: "#ffb86c", sealedDark: "#8a5a2a" },
+    mem: { floorA: "#091711", floorB: "#08140f", floorDot: "#0c1f17", wall: "#132a1f", wallTop: "#1b3a2c", wallShade: "#0a1711", wallInner: "#0f2119", stairA: "#2b6049", stairB: "#255440", stairC: "#1f4837", stairD: "#183b2d", stone: "#1d3329", stoneHi: "#29473a", water: "#1d4554", waterHi: "#336e82", sealed: "#5a4030", sealedDark: "#3a2a1c" }
+  },
+  rust: {
+    bg: "#0d0705", glow: "255,184,108",
+    vis: { floorA: "#2c1b12", floorB: "#27170f", floorDot: "#3f2a1a", wall: "#5c3a22", wallTop: "#8a5a34", wallShade: "#2d1a10", wallInner: "#452a18", stairA: "#ffb86c", stairB: "#e09a55", stairC: "#c07f40", stairD: "#996330", stone: "#4a382c", stoneHi: "#6f5644", water: "#7a4a22", waterHi: "#ffb86c", sealed: "#ff8f7a", sealedDark: "#7a3a2a" },
+    mem: { floorA: "#170f0b", floorB: "#140d0a", floorDot: "#1f160f", wall: "#2e1d13", wallTop: "#42291a", wallShade: "#160d09", wallInner: "#23160e", stairA: "#6b4a30", stairB: "#5c3f29", stairC: "#4c3422", stairD: "#3c291b", stone: "#2a221c", stoneHi: "#3d3027", water: "#3d2a1a", waterHi: "#6b4a30", sealed: "#6b4438", sealedDark: "#3d2a22" }
+  },
+  ink: {
+    bg: "#040810", glow: "138,215,242",
+    vis: { floorA: "#101d2e", floorB: "#0d1826", floorDot: "#17293f", wall: "#263c5c", wallTop: "#3c5b8a", wallShade: "#101c2e", wallInner: "#1b2d47", stairA: "#8ad7f2", stairB: "#6fb8d6", stairC: "#589bb8", stairD: "#437c97", stone: "#2f4054", stoneHi: "#49607a", water: "#2b4a7a", waterHi: "#8ad7f2", sealed: "#b77be8", sealedDark: "#5c3f7a" },
+    mem: { floorA: "#091320", floorB: "#08101b", floorDot: "#0d1c2d", wall: "#18263a", wallTop: "#243a57", wallShade: "#0a1421", wallInner: "#112034", stairA: "#33546e", stairB: "#2b4760", stairC: "#243c51", stairD: "#1d3143", stone: "#1c2836", stoneHi: "#2b3c50", water: "#1b3050", waterHi: "#3c6a8a", sealed: "#4d3a63", sealedDark: "#2c2238" }
+  },
+  mold: {
+    bg: "#0a0610", glow: "201,139,255",
+    vis: { floorA: "#1d1427", floorB: "#180f21", floorDot: "#2c2040", wall: "#4a2f63", wallTop: "#6e4690", wallShade: "#24162f", wallInner: "#362249", stairA: "#c98bff", stairB: "#a86ee0", stairC: "#8a56bd", stairD: "#6c4298", stone: "#3b2c48", stoneHi: "#57406a", water: "#4a2f7a", waterHi: "#d4a6ff", sealed: "#ff8f7a", sealedDark: "#7a3a55" },
+    mem: { floorA: "#110b17", floorB: "#0e0914", floorDot: "#1a1425", wall: "#291b36", wallTop: "#3b274e", wallShade: "#140c1c", wallInner: "#1e1329", stairA: "#4d3563", stairB: "#412c54", stairC: "#352445", stairD: "#2a1c36", stone: "#221a2a", stoneHi: "#33273f", water: "#2a1c47", waterHi: "#5a3f7a", sealed: "#5c3d4a", sealedDark: "#35242c" }
+  }
 };
 
 function hash2(x, y) {
@@ -303,8 +409,8 @@ function hash2(x, y) {
   return h ^ (h >>> 16);
 }
 
-function drawTile(t, x, y, px, py, vis) {
-  const pal = vis ? PAL_VIS : PAL_MEM;
+function drawTile(t, x, y, px, py, vis, biomePal) {
+  const pal = vis ? biomePal.vis : biomePal.mem;
   if (t === C.T.WALL) {
     ctx.fillStyle = pal.wall;
     ctx.fillRect(px, py, TILE, TILE);
@@ -348,6 +454,14 @@ function drawTile(t, x, y, px, py, vis) {
     ctx.fillStyle = pal.water; ctx.fillRect(px + 5, py + 8, TILE - 10, TILE - 14);
     ctx.fillStyle = pal.waterHi; ctx.fillRect(px + 7, py + 10, TILE - 16, 2);
     ctx.fillRect(px + 9, py + 13, 3, 1);
+  } else if (t === C.T.SEALED) {
+    ctx.fillStyle = pal.stairC; ctx.fillRect(px + 4, py + 4, TILE - 8, 3);
+    ctx.fillStyle = pal.stairD; ctx.fillRect(px + 6, py + 8, TILE - 12, 3);
+    ctx.fillStyle = pal.stairD; ctx.fillRect(px + 8, py + 12, TILE - 16, 3);
+    ctx.fillStyle = pal.sealed; ctx.fillRect(px + 10, py + 15, 8, 8);
+    ctx.fillStyle = pal.sealedDark; ctx.fillRect(px + 11, py + 17, 6, 4);
+    ctx.fillStyle = pal.sealed; ctx.fillRect(px + 12, py + 13, 4, 3);
+    ctx.fillStyle = "#0a0f0c"; ctx.fillRect(px + 13, py + 18, 2, 3);
   }
 }
 
@@ -361,8 +475,10 @@ function drawGame(time) {
   const state = game;
   updateCamera();
   const w = camera.w, h = camera.h;
+  const biome = C.biomeForDepth(state.depth);
+  const biomePal = BIOME_PALETTES[biome.id] || BIOME_PALETTES.green;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#050d0a";
+  ctx.fillStyle = biomePal.bg;
   ctx.fillRect(0, 0, w, h);
 
   // screen shake
@@ -388,7 +504,7 @@ function drawGame(time) {
       if (!vis && !seen) continue;
       const px = x * TILE - camera.x;
       const py = y * TILE - camera.y;
-      drawTile(state.tiles[i], x, y, px, py, vis);
+      drawTile(state.tiles[i], x, y, px, py, vis, biomePal);
     }
   }
 
@@ -419,7 +535,7 @@ function drawGame(time) {
     // shadow/aura
     ctx.fillStyle = "rgba(0,0,0,.28)";
     ctx.fillRect(px + 4, py + TILE - 5, TILE - 8, 3);
-    if (e.kind === "boss") {
+    if (C.ENEMIES[e.kind].boss) {
       ctx.fillStyle = e.enraged ? "rgba(255,143,122,.18)" : "rgba(183,123,232,.18)";
       ctx.fillRect(px, py, TILE, TILE);
       ctx.strokeStyle = e.enraged ? "rgba(255,143,122,.75)" : "rgba(183,123,232,.55)";
@@ -433,13 +549,20 @@ function drawGame(time) {
       ctx.fillRect(px + TILE - 8, py + 2, 4, 4);
     }
     if (spr) drawSprite(spr, px + 2, py + 2, TILE - 4);
+    if (e.marked) {
+      ctx.strokeStyle = "#ff8f7a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5);
+      ctx.fillStyle = "#ff8f7a";
+      ctx.fillRect(px + TILE / 2 - 2, py - 2, 4, 4);
+    }
     // hp bar when damaged or boss
-    if (e.hp < e.maxhp || e.kind === "boss") {
+    if (e.hp < e.maxhp || C.ENEMIES[e.kind].boss) {
       const bw = TILE - 8;
       const ratio = Math.max(0, e.hp / e.maxhp);
       ctx.fillStyle = "rgba(5,13,10,.85)";
       ctx.fillRect(px + 4, py + 1, bw, 3);
-      ctx.fillStyle = e.kind === "boss" ? "#c98bff" : "#ff8f7a";
+      ctx.fillStyle = C.ENEMIES[e.kind].boss ? "#c98bff" : "#ff8f7a";
       ctx.fillRect(px + 4, py + 1, Math.max(1, Math.round(bw * ratio)), 3);
     }
     ctx.restore();
@@ -467,8 +590,8 @@ function drawGame(time) {
     const cx = p.x * TILE - camera.x + TILE / 2;
     const cy = p.y * TILE - camera.y + TILE / 2;
     const g = ctx.createRadialGradient(cx, cy, TILE, cx, cy, TILE * 6.5);
-    g.addColorStop(0, "rgba(107,230,165,.09)");
-    g.addColorStop(1, "rgba(107,230,165,0)");
+    g.addColorStop(0, `rgba(${biomePal.glow},.09)`);
+    g.addColorStop(1, `rgba(${biomePal.glow},0)`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
@@ -535,22 +658,24 @@ function drawMinimap() {
       const seen = game.seen.has(i);
       if (!vis && !seen) continue;
       const t = game.tiles[i];
-      if (t === C.T.WALL) mctx.fillStyle = vis ? "#22463a" : "#13261d";
-      else if (t === C.T.STAIRS) mctx.fillStyle = vis ? "#6be6a5" : "#2c6650";
-      else if (t === C.T.FOUNTAIN) mctx.fillStyle = vis ? "#5ec8e8" : "#2a5866";
-      else mctx.fillStyle = vis ? "#394a3c" : "#1a2a21";
+      const mpal = BIOME_PALETTES[C.biomeForDepth(game.depth).id] || BIOME_PALETTES.green;
+      if (t === C.T.WALL) mctx.fillStyle = vis ? mpal.vis.wallTop : mpal.mem.wall;
+      else if (t === C.T.STAIRS) mctx.fillStyle = vis ? mpal.vis.stairA : mpal.mem.stairB;
+      else if (t === C.T.SEALED) mctx.fillStyle = vis ? mpal.vis.sealed : mpal.mem.sealed;
+      else if (t === C.T.FOUNTAIN) mctx.fillStyle = vis ? mpal.vis.waterHi : mpal.mem.water;
+      else mctx.fillStyle = vis ? mpal.vis.floorDot : mpal.mem.floorA;
       mctx.fillRect(x * cell, y * cell, cell, cell);
     }
   }
   // items / enemies seen now
   for (const it of game.items) {
     if (!game.visible.has(C.idx(it.x, it.y))) continue;
-    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
+    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
     mctx.fillRect(it.x * cell + 1, it.y * cell + 1, cell - 2, cell - 2);
   }
   for (const e of game.enemies) {
     if (!game.visible.has(C.idx(e.x, e.y))) continue;
-    mctx.fillStyle = e.kind === "boss" ? "#c98bff" : "#ff8f7a";
+    mctx.fillStyle = C.ENEMIES[e.kind].boss ? "#c98bff" : "#ff8f7a";
     mctx.fillRect(e.x * cell + 1, e.y * cell + 1, cell - 2, cell - 2);
   }
   mctx.fillStyle = "#f2e8c9";
@@ -590,17 +715,34 @@ function updateHUD() {
     row.classList.toggle("empty", count === 0);
     row.disabled = count === 0 || phase !== "play" || game.status !== "playing";
   }
+  // shield & ability
+  const shieldEl = $("shieldText");
+  if ((p.shield || 0) > 0) { shieldEl.hidden = false; shieldEl.textContent = `щит ${p.shield}`; }
+  else { shieldEl.hidden = true; shieldEl.textContent = ""; }
+  const cls = C.CLASSES[game.classId] || C.CLASSES.archivist;
+  const cd = game.abilityCd || 0;
+  const canPlayNow = phase === "play" && game.status === "playing";
+  $("abilityBtn").innerHTML = `${escapeHtml(cls.ability.name)}${cd > 0 ? ` · ${cd}` : ""} <kbd>F</kbd>`;
+  $("abilityBtn").disabled = cd > 0 || !canPlayNow;
+  $("abilityBtn").title = cls.ability.desc;
+  $("abilityInfo").textContent = `${cls.ability.desc}${cd > 0 ? ` Перезарядка: ${cd}.` : " Готова."}`;
+  $("qAbility").querySelector(".qn").textContent = cls.ability.name;
+  $("qcAbility").textContent = cd > 0 ? String(cd) : "готова";
+  $("qAbility").disabled = cd > 0 || !canPlayNow;
+
   // touch quick counts
   $("qcHeal").textContent = "×" + p.potions.heal;
   $("qcStrength").textContent = "×" + p.potions.strength;
-  $("qcArmor").textContent = "×" + p.potions.armor;
+  $("qcArmor").textContent = "×" + (p.potions.armor || 0);
+  $("qcInk").textContent = "×" + (p.potions.ink || 0);
   for (const btn of document.querySelectorAll(".qbtn[data-potion]")) {
     const k = btn.dataset.potion;
-    btn.disabled = !p.potions[k] || phase !== "play" || game.status !== "playing";
+    btn.disabled = !(p.potions[k] > 0) || !canPlayNow;
   }
   // snapshot panel (unique mechanic)
   const snap = game.snapshot;
   const canPlay = phase === "play" && game.status === "playing";
+  const knownTotal = C.ENEMY_COUNT || 10;
   $("tapeCount").textContent = "×" + (p.tapes || 0);
   $("qcTapes").textContent = "×" + (p.tapes || 0);
   $("snapshotBtn").innerHTML = (snap ? "ОНОВИТИ ЗЛІПОК" : "ЗРОБИТИ ЗЛІПОК") + " <kbd>X</kbd>";
@@ -621,8 +763,8 @@ function updateHUD() {
   const archNames = Object.keys(game.archive || {}).map(k => (C.ENEMIES[k] ? C.ENEMIES[k].name : k));
   const archInfo = $("archiveInfo");
   archInfo.textContent = archNames.length
-    ? `Картотека ${archNames.length}/6 (вічна) · +1 шкоди: ${archNames.join(", ")}`
-    : "Картотека 0/6 (вічна) · перший запис виду дає +1 шкоди";
+    ? `Картотека ${archNames.length}/${knownTotal} (вічна) · +1 шкоди: ${archNames.join(", ")}`
+    : `Картотека 0/${knownTotal} (вічна) · перший запис виду дає +1 шкоди`;
   archInfo.classList.toggle("active", archNames.length > 0);
   // vibrate/flash on hp drop handled in processEvents
   lastHpShown = p.hp;
@@ -689,7 +831,12 @@ const LEGEND_ENTRIES = [
   { spr: SPR.gold, label: "Метал (бали)" },
   { spr: SPR.stairs, label: "Сходи вниз" },
   { spr: SPR.fountain, label: "Джерело: +12 HP" },
-  { spr: SPR.tape, label: "Котушка зліпка [X]" }
+  { spr: SPR.tape, label: "Котушка зліпка [X]" },
+  { spr: SPR["potion-ink"], label: "Сльоза чорнила: телепорт" },
+  { spr: CLASS_SPR.beetle, label: "Короїд (міцний)" },
+  { spr: CLASS_SPR.wisp, label: "Чорнильний вогник (далеко)" },
+  { spr: CLASS_SPR.warden, label: "Іржавий Доглядач (бос 4)" },
+  { spr: CLASS_SPR.brood, label: "Матка Хробаків (бос 8)" }
 ];
 function buildLegends() {
   for (const id of ["legend", "helpLegend"]) {
@@ -737,13 +884,21 @@ function processEvents(events) {
         addFloat(ev.x, ev.y, (ev.crit ? "КРИТ −" : "−") + ev.damage, ev.crit ? "#ffd166" : "#6be6a5", ev.crit);
         if (ev.crit) sfx.crit(); else sfx.hit();
         break;
-      case "enemyAttack":
-        addFloat(p.x, p.y, "−" + ev.damage, "#ff8f7a", ev.crit);
-        if (ev.damage >= 6 || ev.crit) effect.shakeUntil = now + 260;
-        effect.flashUntil = now + 240;
-        sfx.hurt();
-        if (navigator.vibrate) { try { navigator.vibrate(ev.damage >= 6 ? 30 : 14); } catch { /* ignore */ } }
+      case "enemyAttack": {
+        const lost = ev.hpDamage === undefined ? ev.damage : ev.hpDamage;
+        if (ev.absorbed > 0 && lost === 0) {
+          addFloat(p.x, p.y, "ЩИТ −" + ev.absorbed, "#8ad7f2", true);
+          sfx.shield();
+        } else {
+          addFloat(p.x, p.y, "−" + (lost > 0 ? lost : ev.damage), "#ff8f7a", ev.crit);
+          if (ev.absorbed > 0) addFloat(p.x, p.y - 0.3, "щит −" + ev.absorbed, "#8ad7f2");
+          if ((lost >= 6 || ev.crit)) effect.shakeUntil = now + 260;
+          effect.flashUntil = now + 240;
+          sfx.hurt();
+        }
+        if (navigator.vibrate) { try { navigator.vibrate((lost >= 6 || ev.crit) ? 30 : 14); } catch { /* ignore */ } }
         break;
+      }
       case "enemyDies": {
         addFloat(ev.x, ev.y, "+" + (ev.xp || 0) + " XP", "#ffd166");
         if (ev.elite) addFloat(ev.x, ev.y - 0.35, "ЕЛІТ ✕", "#ffd166", true);
@@ -753,7 +908,7 @@ function processEvents(events) {
       case "bossPhase":
         sfx.boss();
         effect.shakeUntil = now + 520;
-        showBanner("ПАТРІАРХ ЛЮТИТЬСЯ · +2 СПОРОВИКИ");
+        showBanner("БОС ЛЮТУЄТЬСЯ · КЛИЧЕ ПІДМОГУ");
         addFloat(ev.x, ev.y, "ЛЮТЬ!", "#ff8f7a", true);
         break;
       case "enemyBlink":
@@ -772,6 +927,43 @@ function processEvents(events) {
         sfx.archive();
         addFloat(ev.x, ev.y, "КАРТОТЕКА", "#b77be8");
         if (!meta.archive[ev.kind]) { meta.archive[ev.kind] = true; saveMeta(); }
+        break;
+      case "ability":
+        if (ev.ability === "mark") {
+          sfx.mark();
+          addFloat(ev.x, ev.y, "ПОЗНАЧЕНО", "#ff8f7a");
+        } else if (ev.ability === "shield") {
+          sfx.shield();
+          addFloat(p.x, p.y, "+ЩИТ", "#8ad7f2", true);
+        } else if (ev.ability === "knife") {
+          sfx.knife();
+          addFloat(ev.x, ev.y, (ev.crit ? "КРИТ −" : "−") + ev.damage, ev.crit ? "#ffd166" : "#f2e8c9", ev.crit);
+        } else if (ev.ability === "flash") {
+          sfx.flash();
+          effect.flashUntil = now + 180;
+          showBanner("СПАЛАХ ЗНАННЯ");
+        }
+        break;
+      case "abilityHit":
+        addFloat(ev.x, ev.y, "−" + ev.damage, "#b77be8");
+        break;
+      case "lifesteal":
+        addFloat(p.x, p.y, "+" + ev.amount, "#ff8f7a");
+        break;
+      case "thorns":
+        addFloat(ev.x, ev.y, "−" + ev.damage + " шипи", "#e8c96b");
+        break;
+      case "bossSeal":
+        sfx.seal();
+        showBanner("ПЕЧАТКУ ЗНЯТО · СХОДИ ВІДКРИТО");
+        addFloat(ev.x, ev.y, "ВІДКРИТО", "#6be6a5", true);
+        break;
+      case "bossReward":
+        addFloat(ev.x, ev.y, "+" + ev.gold, "#e8c96b", true);
+        sfx.pickup();
+        break;
+      case "sealed":
+        sfx.deny();
         break;
       case "snapshot":
         sfx.snapshot();
@@ -792,7 +984,9 @@ function processEvents(events) {
         break;
       case "potion":
         if (ev.kind === "heal" && ev.heal > 0) addFloat(p.x, p.y, "+" + ev.heal, "#6be6a5");
-        else if (ev.kind !== "heal") addFloat(p.x, p.y, ev.kind === "strength" ? "+АТК" : "+ЗАХ", "#ffb86c");
+        else if (ev.kind === "strength") addFloat(p.x, p.y, "+АТК", "#ffb86c");
+        else if (ev.kind === "armor") addFloat(p.x, p.y, "+ЗАХ", "#8ad7f2");
+        else if (ev.kind === "ink") addFloat(p.x, p.y, "ЧОРНИЛО", "#b77be8", true);
         sfx.potion();
         break;
       case "fountain":
@@ -802,7 +996,7 @@ function processEvents(events) {
       case "descend":
         sfx.stairs();
         didDescend = true;
-        showBanner(`ПОВЕРХ ${ev.depth} / ${C.MAX_DEPTH}`);
+        showBanner(`ПОВЕРХ ${ev.depth} / ${C.MAX_DEPTH} · ${C.biomeForDepth(ev.depth).name}`);
         $("log").dataset.forceScroll = "1";
         break;
       case "denied":
@@ -844,7 +1038,7 @@ function showOverlay(el) { el.hidden = false; }
 
 function startRun(seed) {
   clearTimeout(endTimer);
-  game = C.newGame(seed, { archive: meta.archive, keepPage: meta.keepPage });
+  game = C.newGame(seed, { archive: meta.archive, keepPage: meta.keepPage }, selectedClass);
   phase = "play";
   effect = { floats: [], flashUntil: 0, shakeUntil: 0 };
   hover = null;
@@ -879,10 +1073,43 @@ function buildBestLine() {
 function buildStartLine() {
   const parts = [buildBestLine()];
   const known = Object.keys(meta.archive || {}).filter(k => C.ENEMIES[k]).length;
-  parts.push(`Картотека: ${known}/6`);
+  parts.push(`Картотека: ${known}/${C.ENEMY_COUNT}`);
   const kp = meta.keepPage ? C.PAGES.find(x => x.id === meta.keepPage) : null;
   parts.push(kp ? `стартова сторінка: «${kp.name}»` : "сторінка в Архіві: не обрана");
   return parts.join(" · ");
+}
+
+/* ---------- class picker ---------- */
+function buildClassPicker() {
+  const box = $("classPicker");
+  box.innerHTML = "";
+  for (const id of Object.keys(C.CLASSES)) {
+    const cls = C.CLASSES[id];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "class-card" + (id === selectedClass ? " selected" : "");
+    b.dataset.class = id;
+    const spr = CLASS_SPR[cls.sprite] || SPR.rat;
+    const c = cloneSprite(spr, 40);
+    c.setAttribute("aria-hidden", "true");
+    b.appendChild(c);
+    const nm = document.createElement("span"); nm.className = "cc-name"; nm.textContent = cls.name; b.appendChild(nm);
+    const st = document.createElement("span"); st.className = "cc-stats"; st.textContent = `HP ${cls.hp} · АТК ${cls.atk} · ЗАХ ${cls.def}${cls.fovBonus ? " · +" + cls.fovBonus + " зір" : ""}`; b.appendChild(st);
+    b.title = cls.ability.desc;
+    b.addEventListener("click", () => {
+      selectedClass = id;
+      saveValue(STORE_CLASS, id);
+      for (const el of box.querySelectorAll(".class-card")) el.classList.toggle("selected", el.dataset.class === id);
+      updateClassDetail();
+      sfx.page();
+    });
+    box.appendChild(b);
+  }
+  updateClassDetail();
+}
+function updateClassDetail() {
+  const cls = C.CLASSES[selectedClass] || C.CLASSES.archivist;
+  $("classDetail").innerHTML = `<b>${escapeHtml(cls.name)}</b> — ${escapeHtml(cls.title)}. Здібність «${escapeHtml(cls.ability.name)}» <kbd>F</kbd> (перезарядка ${cls.ability.cd}): ${escapeHtml(cls.ability.desc)}`;
 }
 
 /* ---------- archival pages overlay ---------- */
@@ -1025,7 +1252,7 @@ const KEY_DIRS = {
   Home: [-1, -1], PageUp: [1, -1], End: [-1, 1], PageDown: [1, 1]
 };
 const WAIT_KEYS = new Set(["Space", "Period", "Numpad5", "NumpadDecimal"]);
-const POTION_KEYS = { Digit1: "heal", Digit2: "strength", Digit3: "armor" };
+const POTION_KEYS = { Digit1: "heal", Digit2: "strength", Digit3: "armor", Digit4: "ink" };
 
 document.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -1077,6 +1304,11 @@ document.addEventListener("keydown", (e) => {
   if (code === "KeyX") {
     e.preventDefault();
     act(() => C.saveSnapshot(game));
+    return;
+  }
+  if (code === "KeyF") {
+    e.preventDefault();
+    act(() => C.useAbility(game));
   }
 });
 
@@ -1131,6 +1363,8 @@ $("helpOverlay").addEventListener("click", (e) => { if (e.target === $("helpOver
 $("muteBtn").addEventListener("click", toggleMute);
 $("snapshotBtn").addEventListener("click", () => act(() => C.saveSnapshot(game)));
 $("qSnapshot").addEventListener("click", () => act(() => C.saveSnapshot(game)));
+$("abilityBtn").addEventListener("click", () => act(() => C.useAbility(game)));
+$("qAbility").addEventListener("click", () => act(() => C.useAbility(game)));
 $("againBtn").addEventListener("click", () => startRun(newSeed()));
 $("sameSeedBtn").addEventListener("click", () => startRun(game.seedStr));
 $("shareBtn").addEventListener("click", shareResult);
@@ -1143,16 +1377,19 @@ if (window.ResizeObserver) {
 /* ---------- boot ---------- */
 function boot() {
   muted = loadNumber(STORE_MUTE, "0") === "1";
+  const savedClass = loadNumber(STORE_CLASS, "archivist");
+  selectedClass = C.CLASSES[savedClass] ? savedClass : "archivist";
   $("muteBtn").textContent = muted ? "×" : "♪";
   $("muteBtn").setAttribute("aria-pressed", muted ? "true" : "false");
   best = loadBest();
   meta = loadMeta();
   buildSidePanels();
   buildLegends();
+  buildClassPicker();
   $("startBest").textContent = buildStartLine();
 
   const seedParam = getSeedFromURL();
-  game = C.newGame(seedParam || randomSeed());
+  game = C.newGame(seedParam || randomSeed(), { archive: meta.archive, keepPage: meta.keepPage }, selectedClass);
   phase = "start";
   fitCanvas();
   updateHUD();
@@ -1176,6 +1413,6 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "2.0.0",
+  version: "3.0.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };

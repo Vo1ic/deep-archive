@@ -5,32 +5,41 @@
 
 const W = 34;
 const H = 22;
-const MAX_DEPTH = 8;
+const MAX_DEPTH = 12;
 const FOV_RADIUS = 8;
 
-const T = { WALL: 0, FLOOR: 1, STAIRS: 2, FOUNTAIN: 3 };
+const T = { WALL: 0, FLOOR: 1, STAIRS: 2, FOUNTAIN: 3, SEALED: 4 };
 
 const POTIONS = {
   heal:     { key: "heal",     name: "Настій життя",   desc: "Відновлює 12 HP",       hotkey: "1" },
   strength: { key: "strength", name: "Сік сили",       desc: "Назавжди +1 до атаки",  hotkey: "2" },
-  armor:    { key: "armor",    name: "Відвар броні",   desc: "Назавжди +1 до захисту", hotkey: "3" }
+  armor:    { key: "armor",    name: "Відвар броні",   desc: "Назавжди +1 до захисту", hotkey: "3" },
+  ink:      { key: "ink",      name: "Сльоза чорнила", desc: "Телепортує в інше місце поверху", hotkey: "4" }
 };
 
 const ENEMIES = {
-  worm:   { kind: "worm",   name: "Хробак",           hp: 6,  atk: 3, def: 0, xp: 3,  aggro: 6 },
-  moth:   { kind: "moth",   name: "Міль",             hp: 5,  atk: 3, def: 0, xp: 4,  aggro: 7 },
-  spore:  { kind: "spore",  name: "Споровик",         hp: 9,  atk: 4, def: 1, xp: 6,  aggro: 6 },
-  wraith: { kind: "wraith", name: "Чорнильна тінь",   hp: 12, atk: 5, def: 1, xp: 9,  aggro: 7 },
-  golem:  { kind: "golem",  name: "Пилоголем",        hp: 22, atk: 7, def: 2, xp: 15, aggro: 6 },
-  boss:   { kind: "boss",   name: "Пліснявий Патріарх", hp: 70, atk: 11, def: 3, xp: 60, aggro: 14 }
+  worm:   { kind: "worm",   name: "Хробак",             hp: 6,  atk: 3, def: 0, xp: 3,  aggro: 6 },
+  moth:   { kind: "moth",   name: "Міль",               hp: 5,  atk: 3, def: 0, xp: 4,  aggro: 7, speed: 2 },
+  spore:  { kind: "spore",  name: "Споровик",           hp: 9,  atk: 4, def: 1, xp: 6,  aggro: 6, ranged: { min: 2, max: 4, cd: 3, atkMod: -1 } },
+  wraith: { kind: "wraith", name: "Чорнильна тінь",     hp: 12, atk: 5, def: 1, xp: 9,  aggro: 7, blink: true },
+  golem:  { kind: "golem",  name: "Пилоголем",          hp: 22, atk: 7, def: 2, xp: 15, aggro: 6 },
+  beetle: { kind: "beetle", name: "Короїд",             hp: 14, atk: 4, def: 3, xp: 8,  aggro: 6 },
+  wisp:   { kind: "wisp",   name: "Чорнильний вогник",  hp: 7,  atk: 4, def: 1, xp: 10, aggro: 7, ranged: { min: 2, max: 5, cd: 2, atkMod: 0 } },
+  warden: { kind: "warden", name: "Іржавий Доглядач",   hp: 38, atk: 8, def: 3, xp: 30, aggro: 12, boss: true, summon: "beetle", summonCount: 2, enrageAtk: 1 },
+  brood:  { kind: "brood",  name: "Матка Хробаків",     hp: 56, atk: 10, def: 2, xp: 45, aggro: 12, boss: true, summon: "moth", summonCount: 2, enrageAtk: 2 },
+  boss:   { kind: "boss",   name: "Пліснявий Патріарх", hp: 85, atk: 12, def: 3, xp: 80, aggro: 14, boss: true, summon: "spore", summonCount: 2, enrageAtk: 2 }
 };
+const ENEMY_COUNT = Object.keys(ENEMIES).length;
 
 const WEAPONS = [
   { tier: 1, name: "Зламана лінійка",  bonus: 1 },
   { tier: 2, name: "Сталевий корінець", bonus: 2 },
   { tier: 3, name: "Різак палітурника", bonus: 3 },
   { tier: 4, name: "Голка вартового",   bonus: 4 },
-  { tier: 5, name: "Скалка титана",     bonus: 5 }
+  { tier: 5, name: "Скалка титана",     bonus: 5 },
+  { tier: 6, name: "Кинджал цензора",    bonus: 6 },
+  { tier: 7, name: "Спис архіваріуса",   bonus: 7 },
+  { tier: 8, name: "Клинок Тому",        bonus: 8 }
 ];
 
 const ARMORS = [
@@ -38,7 +47,10 @@ const ARMORS = [
   { tier: 2, name: "Шкіряний футляр",        bonus: 2 },
   { tier: 3, name: "Кольчужна обкладинка",   bonus: 3 },
   { tier: 4, name: "Лати з фольги",          bonus: 4 },
-  { tier: 5, name: "Панцир переплетінь",     bonus: 5 }
+  { tier: 5, name: "Панцир переплетінь",     bonus: 5 },
+  { tier: 6, name: "Панцир з палітурок",     bonus: 6 },
+  { tier: 7, name: "Кіраса архівіста",       bonus: 7 },
+  { tier: 8, name: "Броня Тому",             bonus: 8 }
 ];
 
 const PAGES = [
@@ -50,8 +62,49 @@ const PAGES = [
   { id: "tape",   glyph: "▣", name: "Запасна котушка", desc: "+1 котушка зліпка одразу.", color: "#8ad7f2" },
   { id: "quiet",  glyph: "≈", name: "Тихий крок", desc: "Гниль помічає тебе на 2 клітинки пізніше.", color: "#c7d3c0" },
   { id: "hunter", glyph: "✦", name: "Мисливець за гниллю", desc: "Записи Картотеки дають +2 шкоди (1 → 3) по записаних видах.", color: "#b77be8" },
-  { id: "second", glyph: "↺", name: "Друга спроба", desc: "Наступний відкат зліпка не лишить шраму.", color: "#ffb86c" }
+  { id: "second", glyph: "↺", name: "Друга спроба", desc: "Наступний відкат зліпка не лишить шраму.", color: "#ffb86c" },
+  { id: "leech",  glyph: "❦", name: "Кривавий шов", desc: "Після кожного вбивства відновлює 2 HP.", color: "#ff8f7a" },
+  { id: "thorns", glyph: "✸", name: "Шипаста палітурка", desc: "Ворог, який ударив тебе в ближньому бою, отримує 2 шкоди.", color: "#e8c96b" },
+  { id: "fov",    glyph: "◉", name: "Скляний погляд", desc: "Радіус огляду +2.", color: "#8ad7f2" },
+  { id: "xp",     glyph: "✧", name: "Кристалічна пам'ять", desc: "Отримуєш +25% досвіду.", color: "#b77be8" },
+  { id: "descend",glyph: "❖", name: "Дружня полиця", desc: "Кожен спуск на новий поверх лікує 6 HP.", color: "#6be6a5" },
+  { id: "scar",   glyph: "⛓", name: "Залізна воля", desc: "Шрам відкату менший на 2 (−3 → −1 макс. HP).", color: "#c7d3c0" },
+  { id: "gold",   glyph: "◈", name: "Срібний ключ", desc: "Збираєш +25% металу.", color: "#e8c96b" }
 ];
+
+const BIOMES = [
+  { id: "green", name: "Зелені стелажі", from: 1, to: 3, accent: "#6be6a5" },
+  { id: "rust",  name: "Іржаві підвали", from: 4, to: 6, accent: "#ffb86c" },
+  { id: "ink",   name: "Чорнильні глибини", from: 7, to: 9, accent: "#8ad7f2" },
+  { id: "mold",  name: "Плісняве ядро", from: 10, to: 12, accent: "#c98bff" }
+];
+
+function biomeForDepth(depth) {
+  return BIOMES.find(b => depth >= b.from && depth <= b.to) || BIOMES[BIOMES.length - 1];
+}
+
+const CLASSES = {
+  archivist: {
+    id: "archivist", name: "Щур-архівіст", title: "зберігач копій", sprite: "rat",
+    hp: 28, atk: 4, def: 0, tapes: 2, weaponTier: 1, armorTier: 0, fovBonus: 0,
+    ability: { id: "mark", name: "Позначка", desc: "Позначає найближчого видимого ворога: +2 шкоди по ньому до кінця його життя.", cd: 5, glyph: "✎" }
+  },
+  badger: {
+    id: "badger", name: "Борсук-палітурник", title: "живий щит", sprite: "badger",
+    hp: 34, atk: 4, def: 1, tapes: 1, weaponTier: 1, armorTier: 1, fovBonus: 0,
+    ability: { id: "shield", name: "Щит палітурки", desc: "Огортає щитом на 8 шкоди, що поглинає удари до кінця.", cd: 6, glyph: "⛨" }
+  },
+  fox: {
+    id: "fox", name: "Лисиця-мисливиця", title: "гострий ніж", sprite: "fox",
+    hp: 24, atk: 5, def: 0, tapes: 1, weaponTier: 1, armorTier: 0, fovBonus: 0,
+    ability: { id: "knife", name: "Ніж цензора", desc: "Кидає ніж у найближчого видимого ворога (до 5 клітинок): шкода від атаки.", cd: 4, glyph: "➶" }
+  },
+  owl: {
+    id: "owl", name: "Сова-архівознавець", title: "око архіву", sprite: "owl",
+    hp: 22, atk: 3, def: 0, tapes: 1, weaponTier: 1, armorTier: 0, fovBonus: 2,
+    ability: { id: "flash", name: "Спалах знання", desc: "Б'є всіх видимих ворогів на 4 + рівень (крізь захист).", cd: 6, glyph: "✺" }
+  }
+};
 
 function applyPage(state, page) {
   const p = state.player;
@@ -64,6 +117,13 @@ function applyPage(state, page) {
   else if (page.id === "quiet") p.stealthBonus = (p.stealthBonus || 0) + 2;
   else if (page.id === "hunter") p.hunterBonus = (p.hunterBonus || 0) + 2;
   else if (page.id === "second") p.freeRewind = true;
+  else if (page.id === "leech") p.lifesteal = (p.lifesteal || 0) + 2;
+  else if (page.id === "thorns") p.thorns = (p.thorns || 0) + 2;
+  else if (page.id === "fov") p.fovBonus = (p.fovBonus || 0) + 2;
+  else if (page.id === "xp") p.xpBonus = (p.xpBonus || 0) + 0.25;
+  else if (page.id === "descend") p.descendHeal = (p.descendHeal || 0) + 6;
+  else if (page.id === "scar") p.scarReduce = (p.scarReduce || 0) + 2;
+  else if (page.id === "gold") p.goldBonus = (p.goldBonus || 0) + 0.25;
 }
 
 function rollPageChoices(state) {
@@ -164,7 +224,12 @@ function log(state, text, cls) {
 }
 
 /* ---------- game setup ---------- */
-function newGame(seed, meta) {
+function newGame(seed, meta, classId) {
+  const cls = CLASSES[classId] || CLASSES.archivist;
+  const startWeapon = WEAPONS.find(w => w.tier === cls.weaponTier) || WEAPONS[0];
+  const startArmor = cls.armorTier > 0
+    ? { ...(ARMORS.find(a => a.tier === cls.armorTier) || ARMORS[0]) }
+    : { name: "Фартух архівіста", bonus: 0, tier: 0 };
   const seedStr = seed === undefined || seed === null || seed === "" ? String(Math.floor(Math.random() * 1e9)) : String(seed);
   const knownArchive = {};
   if (meta && meta.archive) {
@@ -191,18 +256,22 @@ function newGame(seed, meta) {
     archive: knownArchive,
     pages: [],
     pageChoices: [],
+    classId: cls.id,
+    abilityCd: 0,
     stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 },
     player: {
       x: 0, y: 0,
-      hp: 28, maxhp: 28,
+      hp: cls.hp, maxhp: cls.hp,
       level: 1, xp: 0,
-      atkBase: 4, defBase: 0,
+      atkBase: cls.atk, defBase: cls.def,
       gold: 0,
-      tapes: 1,
+      tapes: cls.tapes,
       healBonus: 0, critBonus: 0, stealthBonus: 0, hunterBonus: 0, freeRewind: false,
-      weapon: { ...WEAPONS[0] },
-      armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
-      potions: { heal: 1, strength: 0, armor: 0 }
+      fovBonus: cls.fovBonus || 0, lifesteal: 0, thorns: 0, xpBonus: 0, descendHeal: 0, scarReduce: 0, goldBonus: 0,
+      shield: 0,
+      weapon: { ...startWeapon },
+      armor: startArmor,
+      potions: { heal: 1, strength: 0, armor: 0, ink: 0 }
     }
   };
   state.luck = { lastFountainHeal: 12 };
@@ -215,7 +284,8 @@ function newGame(seed, meta) {
       log(state, `З архіву: сторінка «${pg.name}» діє зі старту.`, "story");
     }
   }
-  log(state, "Ти — щур-архівіст. Унизу, на 8-му поверсі, гниль тримає Останній Том.", "story");
+  log(state, `Ти — ${cls.name.toLowerCase()}. Унизу, на 12-му поверсі, гниль тримає Останній Том.`, "story");
+  log(state, `Здібність «${cls.ability.name}» [F]: ${cls.ability.desc}`, "dim");
   log(state, "Крок за кроком спускайся, бий гниль і не дай їй забрати тебе.", "dim");
   return state;
 }
@@ -325,10 +395,11 @@ function pickRoomTile(state, room, occupied, exclude) {
 
 function pickEnemyKind(depth, rng) {
   const r = rng();
-  if (depth <= 2) return r < 0.6 ? "worm" : "moth";
-  if (depth <= 4) return r < 0.3 ? "worm" : r < 0.58 ? "moth" : "spore";
-  if (depth <= 6) return r < 0.12 ? "worm" : r < 0.27 ? "moth" : r < 0.6 ? "spore" : r < 0.88 ? "wraith" : "golem";
-  return r < 0.12 ? "moth" : r < 0.4 ? "spore" : r < 0.76 ? "wraith" : "golem";
+  if (depth <= 2) return r < 0.55 ? "worm" : "moth";
+  if (depth <= 4) return r < 0.28 ? "worm" : r < 0.52 ? "moth" : r < 0.8 ? "spore" : "beetle";
+  if (depth <= 6) return r < 0.12 ? "worm" : r < 0.27 ? "moth" : r < 0.48 ? "spore" : r < 0.68 ? "beetle" : r < 0.84 ? "wraith" : r < 0.94 ? "golem" : "wisp";
+  if (depth <= 9) return r < 0.1 ? "moth" : r < 0.3 ? "spore" : r < 0.5 ? "beetle" : r < 0.72 ? "wraith" : r < 0.88 ? "golem" : "wisp";
+  return r < 0.15 ? "spore" : r < 0.35 ? "beetle" : r < 0.58 ? "wraith" : r < 0.78 ? "golem" : r < 0.94 ? "wisp" : "moth";
 }
 
 function makeEnemy(state, kind, x, y, elite) {
@@ -338,14 +409,14 @@ function makeEnemy(state, kind, x, y, elite) {
     return {
       id: state.nextEnemyId++, kind, name: "Елітний " + def.name.toLowerCase(), x, y,
       hp: Math.round(def.hp * 1.6), maxhp: Math.round(def.hp * 1.6), atk: def.atk + 1, def: def.def,
-      xp: Math.round(def.xp * 2.2), aggro: def.aggro, awake: false, elite: true,
+      xp: Math.round(def.xp * 2.2), aggro: def.aggro, awake: false, elite: true, marked: false,
       shootCd: 0, blinkCd: 0, enraged: false
     };
   }
   return {
     id: state.nextEnemyId++, kind, name: def.name, x, y,
     hp: def.hp, maxhp: def.hp, atk: def.atk, def: def.def, xp: def.xp, aggro: def.aggro, awake: false,
-    elite: false, shootCd: 0, blinkCd: 0, enraged: false
+    elite: false, marked: false, shootCd: 0, blinkCd: 0, enraged: false
   };
 }
 
@@ -386,6 +457,7 @@ function generateFloor(state, depth) {
   const occupied = new Set([idx(state.player.x, state.player.y)]);
   const dist = bfsDist(state, state.player.x, state.player.y, false);
   const isFinal = depth === MAX_DEPTH;
+  const isBossFloor = depth % 4 === 0;
 
   // farthest reachable room center for stairs / boss den
   let farRoom = rooms[0];
@@ -394,21 +466,45 @@ function generateFloor(state, depth) {
     const d = dist[idx(r.cx, r.cy)];
     if (d > farDist) { farDist = d; farRoom = r; }
   }
-  if (isFinal) {
+  state.boss = null;
+  state.bossKind = null;
+  state.sealedStairs = null;
+  state.stairs = null;
+  if (isBossFloor) {
+    const bossKind = isFinal ? "boss" : depth === 4 ? "warden" : "brood";
     let bossPos = { x: farRoom.cx, y: farRoom.cy };
     if (bossPos.x === state.player.x && bossPos.y === state.player.y) {
-      // walk to farthest single tile
       let best = null, bestD = -1;
       for (let i = 0; i < W * H; i++) if (dist[i] > bestD && state.tiles[i] === T.FLOOR) { bestD = dist[i]; best = i; }
       bossPos = { x: best % W, y: Math.floor(best / W) };
     }
     occupied.add(idx(bossPos.x, bossPos.y));
-    const boss = makeEnemy(state, "boss", bossPos.x, bossPos.y);
+    const boss = makeEnemy(state, bossKind, bossPos.x, bossPos.y);
     boss.awake = true;
     state.enemies.push(boss);
     state.boss = boss;
+    state.bossKind = bossKind;
+    // sealed stairs: on the same far room if possible, else the farthest free floor tile
+    let sealedPos = null;
+    const farCells = roomInterior(farRoom).filter(c =>
+      dist[idx(c.x, c.y)] >= 0 && state.tiles[idx(c.x, c.y)] === T.FLOOR && !occupied.has(idx(c.x, c.y))
+    );
+    if (farCells.length) {
+      farCells.sort((a, b) => dist[idx(b.x, b.y)] - dist[idx(a.x, a.y)]);
+      sealedPos = farCells[0];
+    } else {
+      let best = -1, bestD = -1;
+      for (let i = 0; i < W * H; i++) {
+        if (dist[i] > bestD && state.tiles[i] === T.FLOOR && !occupied.has(i)) { bestD = dist[i]; best = i; }
+      }
+      if (best >= 0) sealedPos = { x: best % W, y: Math.floor(best / W) };
+    }
+    if (sealedPos) {
+      state.tiles[idx(sealedPos.x, sealedPos.y)] = T.SEALED;
+      occupied.add(idx(sealedPos.x, sealedPos.y));
+      state.sealedStairs = { x: sealedPos.x, y: sealedPos.y };
+    }
   } else {
-    state.boss = null;
     // stairs on the farthest reachable floor tile inside the farthest room
     let stairsPos = null;
     const farCells = roomInterior(farRoom).filter(c => dist[idx(c.x, c.y)] >= 0 && state.tiles[idx(c.x, c.y)] === T.FLOOR);
@@ -433,9 +529,11 @@ function generateFloor(state, depth) {
 
   // enemies
   if (isFinal) {
-    for (const kind of ["spore", "spore", "wraith", "wraith", "golem", "golem", "moth"]) placeEnemy(state, kind, occupied, enemyRooms);
+    for (const kind of ["spore", "spore", "wraith", "wraith", "golem", "golem", "wisp"]) placeEnemy(state, kind, occupied, enemyRooms);
+  } else if (isBossFloor) {
+    for (let i = 0; i < 6; i++) placeEnemy(state, pickEnemyKind(depth, state.rng), occupied, enemyRooms);
   } else {
-    const count = 4 + depth;
+    const count = Math.min(14, 4 + depth);
     for (let i = 0; i < count; i++) {
       const kind = pickEnemyKind(depth, state.rng);
       placeEnemy(state, kind, occupied, enemyRooms);
@@ -453,7 +551,7 @@ function generateFloor(state, depth) {
   }
 
   // potions
-  const potionCount = isFinal ? 3 : 1 + (state.rng() < 0.55 ? 1 : 0);
+  const potionCount = isFinal ? 3 : isBossFloor ? 2 : 1 + (state.rng() < 0.55 ? 1 : 0);
   for (let i = 0; i < potionCount; i++) {
     const room = rooms[Math.floor(state.rng() * rooms.length)];
     const pos = pickRoomTile(state, room, occupied);
@@ -463,14 +561,14 @@ function generateFloor(state, depth) {
     if (isFinal && i === 0) kind = "heal";
     else {
       const r = state.rng();
-      kind = r < 0.68 ? "heal" : r < 0.84 ? "strength" : "armor";
+      kind = r < 0.55 ? "heal" : r < 0.67 ? "strength" : r < 0.79 ? "armor" : "ink";
     }
     state.items.push({ x: pos.x, y: pos.y, kind: "potion", potion: kind });
   }
 
   // tapes: one to start; guaranteed on floors 3 and 6, sometimes elsewhere
   {
-    const guaranteed = depth === 3 || depth === 6;
+    const guaranteed = depth === 3 || depth === 6 || depth === 9;
     const chance = depth >= 2 && depth < MAX_DEPTH && state.rng() < 0.35;
     if (guaranteed || chance) {
       const room = rooms[Math.floor(state.rng() * rooms.length)];
@@ -484,7 +582,7 @@ function generateFloor(state, depth) {
 
   // one guaranteed equipment upgrade per floor, scaling with depth
   {
-    const tier = Math.min(5, 1 + Math.ceil(depth / 2));
+    const tier = Math.min(8, 1 + Math.ceil((depth + 1) / 2));
     const slot = state.rng() < 0.5 ? "weapon" : "armor";
     const row = (slot === "weapon" ? WEAPONS : ARMORS).find(x => x.tier === tier);
     const room = rooms[Math.floor(state.rng() * rooms.length)];
@@ -510,7 +608,11 @@ function generateFloor(state, depth) {
   state.pageChoices = depth >= 2 ? rollPageChoices(state) : [];
 
   if (depth > 1) {
-    log(state, `Поверх ${depth}: ${isFinal ? "тут спить Пліснявий Патріарх із Останнім Томом." : "гниль густішає."}`, "story");
+    const bio = biomeForDepth(depth);
+    const prevBio = biomeForDepth(depth - 1);
+    if (bio.id !== prevBio.id) log(state, `Ти входиш у «${bio.name}».`, "story");
+    if (isFinal) log(state, "Поверх 12: тут спить Пліснявий Патріарх із Останнім Томом.", "story");
+    else if (isBossFloor) log(state, `Поверх ${depth}: ${depth === 4 ? "тут панує Іржавий Доглядач." : "тут чатує Матка Хробаків."} Сходи запечатано його волею.`, "story");
   }
   return state;
 }
@@ -537,10 +639,11 @@ function computeFov(state) {
   const p = state.player;
   vis.add(idx(p.x, p.y));
   state.seen.add(idx(p.x, p.y));
-  for (let y = Math.max(0, p.y - FOV_RADIUS); y <= Math.min(H - 1, p.y + FOV_RADIUS); y++) {
-    for (let x = Math.max(0, p.x - FOV_RADIUS); x <= Math.min(W - 1, p.x + FOV_RADIUS); x++) {
+  const radius = FOV_RADIUS + (p.fovBonus || 0);
+  for (let y = Math.max(0, p.y - radius); y <= Math.min(H - 1, p.y + radius); y++) {
+    for (let x = Math.max(0, p.x - radius); x <= Math.min(W - 1, p.x + radius); x++) {
       const d2 = (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y);
-      if (d2 > FOV_RADIUS * FOV_RADIUS + FOV_RADIUS) continue;
+      if (d2 > radius * radius + radius) continue;
       if (losClear(state, p.x, p.y, x, y)) {
         vis.add(idx(x, y));
         state.seen.add(idx(x, y));
@@ -560,6 +663,7 @@ function rollDamage(rng, atk, def, critChance) {
 
 function gainXp(state, amount, events) {
   const p = state.player;
+  amount = Math.round(amount * (1 + (p.xpBonus || 0)));
   p.xp += amount;
   while (p.xp >= xpToNext(p.level)) {
     p.xp -= xpToNext(p.level);
@@ -576,6 +680,7 @@ function killEnemy(state, enemy, events) {
   const i = state.enemies.indexOf(enemy);
   if (i >= 0) state.enemies.splice(i, 1);
   state.stats.kills++;
+  const p = state.player;
   events.push({ type: "enemyDies", kind: enemy.kind, x: enemy.x, y: enemy.y, id: enemy.id, xp: enemy.xp, elite: !!enemy.elite });
   log(state, `${enemy.name} розсипався на пил. +${enemy.xp} XP`, "good");
   if (!state.archive[enemy.kind]) {
@@ -583,11 +688,33 @@ function killEnemy(state, enemy, events) {
     log(state, `Картотека: ${enemy.name} — запис додано. Шкода по цьому виду +1.`, "story");
     events.push({ type: "archive", kind: enemy.kind, name: enemy.name, x: enemy.x, y: enemy.y });
   }
+  if ((p.lifesteal || 0) > 0 && p.hp > 0 && p.hp < p.maxhp) {
+    const heal = Math.min(p.lifesteal, p.maxhp - p.hp);
+    p.hp += heal;
+    log(state, `Кривавий шов: +${heal} HP.`, "good");
+    events.push({ type: "lifesteal", amount: heal, x: enemy.x, y: enemy.y });
+  }
   gainXp(state, enemy.xp, events);
-  if (enemy.kind === "boss") {
-    state.status = "won";
-    log(state, "Пліснявий Патріарх розпадається! Останній Том у тебе. Архів урятовано.", "story");
-    events.push({ type: "win" });
+  const def = ENEMIES[enemy.kind];
+  if (def.boss) {
+    if (enemy.kind === "boss") {
+      state.status = "won";
+      log(state, "Пліснявий Патріарх розпадається! Останній Том у тебе. Архів урятовано.", "story");
+      events.push({ type: "win" });
+    } else {
+      if (state.sealedStairs) {
+        state.tiles[idx(state.sealedStairs.x, state.sealedStairs.y)] = T.STAIRS;
+        state.stairs = { x: state.sealedStairs.x, y: state.sealedStairs.y };
+        log(state, "Печатка знята: сходи вниз відкрито.", "good");
+        events.push({ type: "bossSeal", x: state.sealedStairs.x, y: state.sealedStairs.y });
+      }
+      const reward = 15 + state.depth * 2;
+      p.gold += reward;
+      state.stats.goldCollected += reward;
+      log(state, `Здобич: +${reward} металу. На місці господаря лишилася котушка зліпка.`, "good");
+      state.items.push({ x: enemy.x, y: enemy.y, kind: "tape" });
+      events.push({ type: "bossReward", gold: reward, x: enemy.x, y: enemy.y });
+    }
   }
 }
 
@@ -613,23 +740,28 @@ function freeTilesNear(state, cx, cy, radius, max) {
 }
 
 function triggerBossPhase(state, boss, events) {
+  const def = ENEMIES[boss.kind] || {};
+  const summonKind = def.summon || "spore";
+  const count = def.summonCount || 2;
+  const atkUp = def.enrageAtk || 2;
   boss.enraged = true;
-  boss.atk += 2;
-  const spots = freeTilesNear(state, boss.x, boss.y, 3, 2);
+  boss.atk += atkUp;
+  const spots = freeTilesNear(state, boss.x, boss.y, 3, count);
   for (const spot of spots) {
-    const sp = makeEnemy(state, "spore", spot.x, spot.y, false);
-    sp.awake = true;
-    state.enemies.push(sp);
+    const add = makeEnemy(state, summonKind, spot.x, spot.y, false);
+    add.awake = true;
+    state.enemies.push(add);
   }
-  log(state, "Пліснявий Патріарх лютиться! Кличе потомство: +2 споровики, +2 атаки.", "story");
+  log(state, `${boss.name} лютується! Кличе підмогу (+${spots.length}) і додає +${atkUp} атаки.`, "story");
   events.push({ type: "bossPhase", x: boss.x, y: boss.y, spawned: spots.length });
 }
 
 function playerAttack(state, enemy, events) {
   const p = state.player;
   const archivalBonus = state.archive[enemy.kind] ? 1 + (p.hunterBonus || 0) : 0;
+  const markBonus = enemy.marked ? 2 : 0;
   const critChance = 0.1 + (p.critBonus || 0);
-  const r = rollDamage(state.rng, getAttack(p) + archivalBonus, enemy.def, critChance);
+  const r = rollDamage(state.rng, getAttack(p) + archivalBonus + markBonus, enemy.def, critChance);
   enemy.hp -= r.damage;
   events.push({ type: "playerAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, targetKind: enemy.kind });
   if (enemy.hp <= 0) {
@@ -638,17 +770,29 @@ function playerAttack(state, enemy, events) {
   } else {
     enemy.awake = true;
     log(state, `Ти б'єш ${enemy.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${enemy.hp}/${enemy.maxhp} HP)`, r.crit ? "good" : "meh");
-    if (enemy.kind === "boss" && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
+    if (ENEMIES[enemy.kind].boss && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
       triggerBossPhase(state, enemy, events);
     }
   }
 }
 
-function hurtPlayer(state, amount, events, sourceLabel) {
+function hurtPlayer(state, amount, events, sourceLabel, uiMeta) {
   const p = state.player;
-  p.hp -= amount;
-  state.stats.damageTaken += amount;
-  log(state, `${sourceLabel}: −${amount} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
+  let dmg = amount;
+  let absorbed = 0;
+  if ((p.shield || 0) > 0) {
+    absorbed = Math.min(p.shield, dmg);
+    p.shield -= absorbed;
+    dmg -= absorbed;
+  }
+  if (dmg > 0) {
+    p.hp -= dmg;
+    state.stats.damageTaken += dmg;
+    log(state, `${sourceLabel}: −${amount}${absorbed > 0 ? ` (щит −${absorbed})` : ""} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
+  } else {
+    log(state, `${sourceLabel}: щит витримав удар (−${absorbed})`, "warn");
+  }
+  if (uiMeta) events.push({ type: "enemyAttack", ...uiMeta, damage: amount, crit: !!uiMeta.crit, absorbed, hpDamage: dmg });
   if (p.hp <= 0) {
     p.hp = 0;
     if (state.snapshot) {
@@ -656,15 +800,15 @@ function hurtPlayer(state, amount, events, sourceLabel) {
       log(state, "Ти падаєш… але зліпок горить і повертає тебе.", "story");
       restoreSnapshot(state, snap);
       const np = state.player;
-      let scarred = true;
-      if (np.freeRewind) { np.freeRewind = false; scarred = false; }
-      if (scarred) {
-        np.maxhp = Math.max(12, np.maxhp - 3);
+      let scarAmt = Math.max(0, 3 - (np.scarReduce || 0));
+      if (np.freeRewind) { np.freeRewind = false; scarAmt = 0; }
+      if (scarAmt > 0) {
+        np.maxhp = Math.max(12, np.maxhp - scarAmt);
         np.hp = Math.min(np.hp, np.maxhp);
       }
       state.stats.rewinds = (state.stats.rewinds || 0) + 1;
-      log(state, `ВІДКАТ: поверх ${state.depth}, ${np.hp}/${np.maxhp} HP.${scarred ? " Шрам: −3 макс. HP." : " Друга спроба: без шраму."}`, "warn");
-      events.push({ type: "rewind", depth: state.depth, hp: np.hp, maxhp: np.maxhp, scar: scarred });
+      log(state, `ВІДКАТ: поверх ${state.depth}, ${np.hp}/${np.maxhp} HP.${scarAmt > 0 ? ` Шрам: −${scarAmt} макс. HP.` : " Без шраму."}`, "warn");
+      events.push({ type: "rewind", depth: state.depth, hp: np.hp, maxhp: np.maxhp, scar: scarAmt > 0, scarAmount: scarAmt });
       state._skipEnemyTurn = true;
       return "rewind";
     }
@@ -679,14 +823,27 @@ function hurtPlayer(state, amount, events, sourceLabel) {
 function enemyAttack(state, enemy, events) {
   const p = state.player;
   const r = rollDamage(state.rng, enemy.atk, getDefense(p));
-  events.push({ type: "enemyAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, kind: enemy.kind });
-  hurtPlayer(state, r.damage, events, `${enemy.name} б'є тебе${r.crit ? " КРИТ!" : ""}`);
+  const res = hurtPlayer(state, r.damage, events, `${enemy.name} б'є тебе${r.crit ? " КРИТ!" : ""}`,
+    { crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, kind: enemy.kind });
+  // thorns hurt melee attackers
+  if (res === "ok" && (p.thorns || 0) > 0 && enemy.hp > 0) {
+    const t = p.thorns;
+    enemy.hp -= t;
+    log(state, `Шипи: ${enemy.name} отримує −${t} HP.`, "good");
+    events.push({ type: "thorns", damage: t, x: enemy.x, y: enemy.y });
+    if (enemy.hp <= 0) {
+      killEnemy(state, enemy, events);
+    } else if (ENEMIES[enemy.kind].boss && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
+      triggerBossPhase(state, enemy, events);
+    }
+  }
 }
 
 /* ---------- enemy AI ---------- */
 function enemyTurn(state, events) {
   const p = state.player;
   if (state.status !== "playing") return;
+  if ((state.abilityCd || 0) > 0) state.abilityCd--;
   const dist = bfsDist(state, p.x, p.y, false);
   const stealth = p.stealthBonus || 0;
   const order = state.enemies.slice();
@@ -694,6 +851,7 @@ function enemyTurn(state, events) {
     if (state.status !== "playing") break;
     if (e.hp <= 0) continue;
     if (state.enemies.indexOf(e) === -1) continue;
+    const edef = ENEMIES[e.kind] || {};
     const ed = chebyshev(e.x, e.y, p.x, p.y);
     if (!e.awake) {
       const wakeRange = Math.max(2, e.aggro - stealth);
@@ -704,7 +862,7 @@ function enemyTurn(state, events) {
     }
 
     // Чорнильна тінь: миготить крізь тіні ближче до гравця
-    if (e.kind === "wraith") {
+    if (edef.blink) {
       if (e.blinkCd > 0) e.blinkCd--;
       else if (ed >= 2 && ed <= 7) {
         const spots = freeTilesNear(state, p.x, p.y, 2, 12);
@@ -719,21 +877,22 @@ function enemyTurn(state, events) {
       }
     }
 
-    // Споровик: жбурляє спору на відстані 2–4 клітинки
-    if (e.kind === "spore") {
+    // далекобійні: Споровик жбурляє спору, Чорнильний вогник плює чорнилом
+    if (edef.ranged && !edef.boss) {
       if (e.shootCd > 0) e.shootCd--;
-      if (ed > 1 && ed <= 4 && losClear(state, e.x, e.y, p.x, p.y) && e.shootCd <= 0) {
-        const r = rollDamage(state.rng, Math.max(1, e.atk - 1), getDefense(p));
-        events.push({ type: "enemyAttack", ranged: true, damage: r.damage, crit: r.crit, id: e.id, x: e.x, y: e.y, kind: e.kind });
-        e.shootCd = 3;
-        hurtPlayer(state, r.damage, events, `${e.name} жбурляє спору${r.crit ? " КРИТ!" : ""}`);
+      const rg = edef.ranged;
+      if (ed >= rg.min && ed <= rg.max && losClear(state, e.x, e.y, p.x, p.y) && e.shootCd <= 0) {
+        const r = rollDamage(state.rng, Math.max(1, e.atk + (rg.atkMod || 0)), getDefense(p));
+        e.shootCd = rg.cd;
+        hurtPlayer(state, r.damage, events, `${e.name} ${e.kind === "wisp" ? "плює чорнилом" : "жбурляє спору"}${r.crit ? " КРИТ!" : ""}`,
+          { crit: r.crit, id: e.id, x: e.x, y: e.y, kind: e.kind, ranged: true });
         if (state._skipEnemyTurn) { delete state._skipEnemyTurn; return; }
         if (state.status !== "playing") break;
         continue;
       }
     }
 
-    const steps = e.kind === "moth" ? 2 : 1;
+    const steps = edef.speed || 1;
     for (let st = 0; st < steps; st++) {
       const edNow = chebyshev(e.x, e.y, p.x, p.y);
       if (edNow <= 1) {
@@ -774,10 +933,11 @@ function pickupAt(state, x, y, events) {
   if (!here.length) return;
   for (const it of here) {
     if (it.kind === "gold") {
-      p.gold += it.amount;
-      state.stats.goldCollected += it.amount;
-      log(state, `Знайдено +${it.amount} металу.`, "good");
-      events.push({ type: "pickup", kind: "gold", amount: it.amount, x, y });
+      const gain = Math.round(it.amount * (1 + (p.goldBonus || 0)));
+      p.gold += gain;
+      state.stats.goldCollected += gain;
+      log(state, `Знайдено +${gain} металу.`, "good");
+      events.push({ type: "pickup", kind: "gold", amount: gain, x, y });
     } else if (it.kind === "potion") {
       p.potions[it.potion]++;
       const def = POTIONS[it.potion];
@@ -825,6 +985,13 @@ function descend(state, events) {
   const next = state.depth + 1;
   events.push({ type: "descend", depth: next });
   generateFloor(state, next);
+  const p = state.player;
+  if ((p.descendHeal || 0) > 0 && p.hp < p.maxhp) {
+    const before = p.hp;
+    p.hp = Math.min(p.maxhp, p.hp + p.descendHeal);
+    log(state, `Дружня полиця: +${p.hp - before} HP.`, "good");
+    events.push({ type: "descendHeal", amount: p.hp - before });
+  }
 }
 
 /* ---------- player actions ---------- */
@@ -877,6 +1044,9 @@ function movePlayer(state, dx, dy) {
       state.tiles[idx(nx, ny)] = T.FLOOR;
       log(state, `Джерело освіжає: +${p.hp - before} HP (${p.hp}/${p.maxhp}).`, "good");
       events.push({ type: "fountain", amount: p.hp - before });
+    } else if (t === T.SEALED) {
+      log(state, "Сходи запечатано. Перемани господаря поверху — і печатка впаде.", "warn");
+      events.push({ type: "sealed", x: nx, y: ny });
     } else if (t === T.STAIRS) {
       log(state, `Спуск на поверх ${state.depth + 1}…`, "story");
       descend(state, events);
@@ -931,12 +1101,75 @@ function saveSnapshot(state) {
   return events;
 }
 
+function useAbility(state) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  const p = state.player;
+  const cls = CLASSES[state.classId] || CLASSES.archivist;
+  const ability = cls.ability;
+  if ((state.abilityCd || 0) > 0) {
+    log(state, `Здібність «${ability.name}» перезаряджається (${state.abilityCd}).`, "dim");
+    events.push({ type: "denied" });
+    return events;
+  }
+  const visibleFoes = state.enemies.filter(e => e.hp > 0 && state.visible.has(idx(e.x, e.y)));
+  let did = false;
+  if (ability.id === "mark") {
+    if (!visibleFoes.length) { log(state, "Немає видимої цілі для позначки.", "dim"); events.push({ type: "denied" }); return events; }
+    visibleFoes.sort((a, b) => (Math.abs(a.x - p.x) + Math.abs(a.y - p.y)) - (Math.abs(b.x - p.x) + Math.abs(b.y - p.y)));
+    const target = visibleFoes[0];
+    target.marked = true;
+    target.awake = true;
+    log(state, `Позначено: ${target.name}. По ньому +2 шкоди.`, "good");
+    events.push({ type: "ability", ability: "mark", name: ability.name, x: target.x, y: target.y, targetKind: target.kind });
+    did = true;
+  } else if (ability.id === "shield") {
+    p.shield = (p.shield || 0) + 8;
+    log(state, `Щит палітурки: +8 щита (тепер ${p.shield}).`, "good");
+    events.push({ type: "ability", ability: "shield", name: ability.name });
+    did = true;
+  } else if (ability.id === "knife") {
+    const targets = visibleFoes.filter(e => chebyshev(e.x, e.y, p.x, p.y) <= 5 && losClear(state, e.x, e.y, p.x, p.y));
+    if (!targets.length) { log(state, "Немає цілі в межах 5 клітинок.", "dim"); events.push({ type: "denied" }); return events; }
+    targets.sort((a, b) => chebyshev(a.x, a.y, p.x, p.y) - chebyshev(b.x, b.y, p.x, p.y));
+    const t = targets[0];
+    const r = rollDamage(state.rng, getAttack(p), t.def, 0.1 + (p.critBonus || 0));
+    t.hp -= r.damage;
+    t.awake = true;
+    log(state, `Ніж цензора влучає в ${t.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${Math.max(0, t.hp)}/${t.maxhp} HP).`, r.crit ? "good" : "meh");
+    events.push({ type: "ability", ability: "knife", name: ability.name, x: t.x, y: t.y, damage: r.damage, crit: r.crit, targetKind: t.kind });
+    if (t.hp <= 0) killEnemy(state, t, events);
+    else if (ENEMIES[t.kind].boss && !t.enraged && t.hp <= t.maxhp * 0.5) triggerBossPhase(state, t, events);
+    did = true;
+  } else if (ability.id === "flash") {
+    if (!visibleFoes.length) { log(state, "Немає видимих ворогів для спалаху.", "dim"); events.push({ type: "denied" }); return events; }
+    const dmg = 4 + p.level;
+    events.push({ type: "ability", ability: "flash", name: ability.name, damage: dmg });
+    for (const e of visibleFoes) {
+      if (state.status !== "playing") break;
+      e.hp -= dmg;
+      e.awake = true;
+      log(state, `Спалах знання б'є ${e.name.toLowerCase()}: −${dmg}.`, "good");
+      events.push({ type: "abilityHit", ability: "flash", x: e.x, y: e.y, damage: dmg, kind: e.kind });
+      if (e.hp <= 0) killEnemy(state, e, events);
+      else if (ENEMIES[e.kind].boss && !e.enraged && e.hp <= e.maxhp * 0.5) triggerBossPhase(state, e, events);
+    }
+    did = true;
+  }
+  if (!did) return events;
+  state.abilityCd = (ability.cd || 0) + 1;
+  state.turn++;
+  if (state.status === "playing") enemyTurn(state, events);
+  computeFov(state);
+  return events;
+}
+
 function usePotion(state, kind) {
   const events = [];
   if (state.status !== "playing") return events;
   const p = state.player;
   const def = POTIONS[kind];
-  if (!def || !(p.potions[kind] > 0)) {
+  if (!def || !((p.potions[kind] || 0) > 0)) {
     events.push({ type: "denied" });
     return events;
   }
@@ -962,6 +1195,26 @@ function usePotion(state, kind) {
     p.defBase += 1;
     log(state, `Ти п'єш ${def.name.toLowerCase()}: захист тепер ${getDefense(p)}.`, "good");
     events.push({ type: "potion", kind });
+  } else if (kind === "ink") {
+    const candidates = [];
+    for (let i = 0; i < W * H; i++) {
+      const t = state.tiles[i];
+      if (t === T.WALL || t === T.STAIRS || t === T.SEALED) continue;
+      const x = i % W, y = Math.floor(i / W);
+      if (x === p.x && y === p.y) continue;
+      if (enemyAt(state, x, y)) continue;
+      candidates.push({ x, y });
+    }
+    if (candidates.length) {
+      const safe = candidates.filter(c => !state.enemies.some(e => e.hp > 0 && e.awake && chebyshev(c.x, c.y, e.x, e.y) <= 3));
+      const pool = safe.length ? safe : candidates;
+      const spot = pool[Math.floor(state.rng() * pool.length) % pool.length];
+      p.x = spot.x; p.y = spot.y;
+      log(state, "Ти розчиняєшся в чорнилі й виринаєш в іншому місці поверху.", "good");
+      events.push({ type: "potion", kind: "ink", x: p.x, y: p.y });
+    } else {
+      events.push({ type: "potion", kind: "ink", x: p.x, y: p.y });
+    }
   }
   enemyTurn(state, events);
   computeFov(state);
@@ -1005,20 +1258,23 @@ function stepToward(state, tx, ty) {
 function snapshot(state) {
   const p = state.player;
   return {
-    depth: state.depth, status: state.status, turn: state.turn,
-    player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, tapes: p.tapes, weapon: p.weapon, armor: p.armor, potions: p.potions },
-    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, atk: e.atk, elite: !!e.elite, awake: e.awake, enraged: !!e.enraged })),
+    depth: state.depth, status: state.status, turn: state.turn, classId: state.classId,
+    player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, tapes: p.tapes, shield: p.shield || 0, abilityCd: state.abilityCd || 0, weapon: p.weapon, armor: p.armor, potions: p.potions },
+    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, atk: e.atk, elite: !!e.elite, marked: !!e.marked, awake: e.awake, enraged: !!e.enraged })),
     items: state.items.map(it => ({ ...it })),
     archive: { ...state.archive },
     pages: [...(state.pages || [])],
     pageChoices: [...(state.pageChoices || [])],
     snapshotDepth: state.snapshot ? state.snapshot.data.depth : null,
+    bossKind: state.bossKind || null,
+    sealedStairs: state.sealedStairs ? { ...state.sealedStairs } : null,
+    biome: biomeForDepth(state.depth).id,
     rewinds: state.stats.rewinds || 0,
     score: score(state)
   };
 }
 
-const C = { W, H, MAX_DEPTH, FOV_RADIUS, T, POTIONS, ENEMIES, WEAPONS, ARMORS, PAGES, rollPageChoices, choosePage, idx, inBounds, chebyshev, hashSeed, makeRng, tileAt, walkable, enemyAt, getAttack, getDefense, xpToNext, score, log, newGame, reachableCount, generateFloor, computeFov, waitTurn, movePlayer, takeSnapshot, restoreSnapshot, saveSnapshot, usePotion, stepToward, snapshot };
+const C = { W, H, MAX_DEPTH, FOV_RADIUS, T, POTIONS, ENEMIES, ENEMY_COUNT, WEAPONS, ARMORS, PAGES, BIOMES, biomeForDepth, CLASSES, rollPageChoices, choosePage, idx, inBounds, chebyshev, hashSeed, makeRng, tileAt, walkable, enemyAt, getAttack, getDefense, xpToNext, score, log, newGame, reachableCount, generateFloor, computeFov, waitTurn, movePlayer, takeSnapshot, restoreSnapshot, saveSnapshot, useAbility, usePotion, stepToward, snapshot };
 
 /* ============================================================
    ГЛИБИНИ АРХІВУ — UI, рендер, звук, ввід
@@ -1041,6 +1297,93 @@ function makeSprite(draw) {
   draw(p, g);
   return c;
 }
+/* class sprites */
+const CLASS_SPR = {
+  rat: makeSprite((p) => {
+    p(1, 9, 4, 1, "#d98b8b"); p(2, 10, 3, 1, "#b06f72");
+    p(7, 4, 2, 2, "#7e655f"); p(8, 5, 1, 1, "#e59a8f");
+    p(4, 5, 5, 2, "#9aab9c"); p(4, 7, 8, 4, "#a7b8a8"); p(4, 10, 8, 1, "#6e8377");
+    p(7, 5, 2, 1, "#bccabc");
+    p(10, 5, 2, 2, "#7e655f"); p(11, 6, 1, 1, "#e59a8f");
+    p(10, 7, 4, 3, "#b3c3b2"); p(9, 7, 1, 3, "#8fa192");
+    p(13, 8, 1, 1, "#2a1a1a"); p(13, 8, 1, 1, "#6be6a5"); p(14, 9, 1, 1, "#e59a8f");
+    p(5, 11, 2, 2, "#5d7168"); p(9, 11, 2, 2, "#5d7168");
+  }),
+  badger: makeSprite((p) => {
+    p(2, 8, 3, 2, "#8d8d8d");
+    p(4, 5, 8, 6, "#6f6f6f"); p(4, 9, 8, 2, "#4f4f4f");
+    p(9, 4, 5, 5, "#8a8a8a");
+    p(11, 3, 2, 2, "#555555");
+    p(9, 4, 2, 5, "#f2f2f2"); p(10, 4, 2, 5, "#f2f2f2");
+    p(9, 6, 2, 3, "#2a2a2a"); p(10, 6, 1, 2, "#2a2a2a");
+    p(13, 7, 1, 1, "#e8c96b");
+    p(14, 8, 1, 1, "#2a2a2a");
+    p(6, 11, 2, 2, "#3a3a3a"); p(9, 11, 2, 2, "#3a3a3a");
+    p(4, 5, 4, 1, "#9a9a9a");
+  }),
+  fox: makeSprite((p) => {
+    p(1, 7, 4, 3, "#e0703a"); p(1, 9, 4, 1, "#f2e8c9");
+    p(4, 6, 7, 5, "#e8863f"); p(4, 9, 7, 2, "#c96a2c");
+    p(9, 4, 5, 5, "#e8863f");
+    p(9, 2, 2, 3, "#e0703a"); p(12, 2, 2, 3, "#e0703a");
+    p(10, 7, 4, 2, "#f2e8c9");
+    p(11, 6, 1, 1, "#2a1a1a"); p(12, 6, 1, 1, "#2a1a1a");
+    p(14, 8, 1, 1, "#2a1a1a");
+    p(5, 11, 2, 2, "#3a241a"); p(9, 11, 2, 2, "#3a241a");
+    p(5, 6, 4, 1, "#f2a65a");
+  }),
+  owl: makeSprite((p) => {
+    p(4, 4, 8, 8, "#8a6f4c"); p(3, 5, 10, 5, "#a08259");
+    p(5, 5, 6, 4, "#d9c9a3");
+    p(5, 3, 2, 2, "#6b5438"); p(9, 3, 2, 2, "#6b5438");
+    p(6, 6, 2, 2, "#ffd166"); p(9, 6, 2, 2, "#ffd166");
+    p(7, 7, 1, 1, "#2a1a1a"); p(9, 7, 1, 1, "#2a1a1a");
+    p(7, 8, 2, 1, "#ffb86c");
+    p(5, 9, 6, 2, "#6b5438");
+    p(2, 7, 2, 4, "#6b5438"); p(12, 7, 2, 4, "#6b5438");
+    p(6, 12, 1, 2, "#ffb86c"); p(9, 12, 1, 2, "#ffb86c");
+  }),
+  beetle: makeSprite((p) => {
+    p(4, 3, 8, 8, "#4a3624"); p(5, 2, 6, 2, "#5c4530");
+    p(7, 3, 2, 8, "#2a1e13");
+    p(5, 4, 1, 2, "#8a6a45"); p(10, 4, 1, 2, "#8a6a45");
+    p(6, 11, 4, 2, "#2a1e13");
+    p(6, 10, 1, 1, "#ffd166"); p(9, 10, 1, 1, "#ffd166");
+    p(2, 5, 2, 1, "#2a1e13"); p(2, 7, 2, 1, "#2a1e13"); p(2, 9, 2, 1, "#2a1e13");
+    p(12, 5, 2, 1, "#2a1e13"); p(12, 7, 2, 1, "#2a1e13"); p(12, 9, 2, 1, "#2a1e13");
+    p(4, 12, 1, 2, "#2a1e13"); p(11, 12, 1, 2, "#2a1e13");
+  }),
+  wisp: makeSprite((p) => {
+    p(6, 2, 4, 2, "#bff3ff"); p(4, 4, 8, 5, "#8ad7f2"); p(5, 9, 6, 3, "#5aa9d6");
+    p(7, 2, 2, 4, "#ffffff"); p(6, 5, 2, 2, "#ffffff");
+    p(3, 6, 2, 1, "#8ad7f2"); p(11, 5, 2, 1, "#8ad7f2");
+    p(5, 12, 2, 2, "#5aa9d6"); p(8, 11, 2, 3, "#4386b3"); p(10, 13, 1, 1, "#8ad7f2");
+    p(6, 7, 1, 1, "#0b1f2e"); p(9, 7, 1, 1, "#0b1f2e");
+  }),
+  warden: makeSprite((p) => {
+    p(5, 2, 6, 4, "#7a4a2a"); p(6, 1, 4, 2, "#a3643a");
+    p(6, 4, 1, 1, "#ffd166"); p(9, 4, 1, 1, "#ffd166");
+    p(4, 6, 8, 5, "#8a5a34"); p(5, 7, 2, 3, "#a3643a");
+    p(2, 6, 2, 5, "#6b4226"); p(12, 6, 2, 5, "#6b4226");
+    p(5, 11, 2, 3, "#5c3820"); p(9, 11, 2, 3, "#5c3820");
+    p(6, 8, 4, 3, "#e8c96b"); p(7, 9, 2, 1, "#2a1e13");
+    p(3, 8, 1, 2, "#ff8f7a"); p(10, 7, 1, 2, "#c96a2c");
+  }),
+  brood: makeSprite((p) => {
+    p(5, 2, 6, 3, "#8a5a2a"); p(6, 1, 2, 2, "#c98b4a"); p(9, 1, 2, 2, "#c98b4a");
+    p(3, 5, 10, 5, "#7a4a2a"); p(4, 10, 8, 3, "#a3643a"); p(5, 13, 6, 2, "#7a4a2a");
+    p(5, 6, 2, 2, "#ffd166"); p(9, 6, 2, 2, "#ffd166");
+    p(7, 7, 2, 2, "#2a1410");
+    p(4, 7, 1, 1, "#e8c96b"); p(6, 9, 1, 1, "#e8c96b"); p(9, 9, 1, 1, "#e8c96b"); p(11, 8, 1, 1, "#e8c96b");
+    p(2, 8, 2, 1, "#5c3820"); p(12, 8, 2, 1, "#5c3820");
+    p(5, 5, 6, 1, "#c98b4a");
+  }),
+  "potion-ink": makeSprite((p) => {
+    p(7, 2, 2, 2, "#6b4a8a"); p(7, 4, 2, 2, "#b8c9bc"); p(5, 6, 6, 5, "#b8c9bc"); p(6, 11, 4, 1, "#b8c9bc");
+    p(5, 8, 6, 3, "#8a6fd1"); p(6, 11, 4, 1, "#8a6fd1"); p(6, 8, 2, 1, "#c9b3ff"); p(7, 5, 1, 1, "#e8f2ea");
+  })
+};
+
 const potionSprite = (color, hi) => makeSprite((p) => {
   p(7, 2, 2, 2, "#7a5c3e");
   p(7, 4, 2, 2, "#b8c9bc");
@@ -1122,6 +1465,7 @@ const SPR = {
   "potion-heal": potionSprite("#6be6a5", "#c8ffe2"),
   "potion-strength": potionSprite("#ffb86c", "#ffe0b8"),
   "potion-armor": potionSprite("#8ad7f2", "#d4f3ff"),
+  "potion-ink": CLASS_SPR["potion-ink"],
   weapon: makeSprite((p) => {
     p(7, 1, 2, 9, "#d7e2d8"); p(8, 1, 1, 9, "#9fb2a6"); p(6, 2, 1, 8, "#f2f8f2");
     p(5, 10, 6, 1, "#e8c96b"); p(7, 11, 2, 4, "#7a5c3e"); p(6, 14, 4, 1, "#5c4129");
@@ -1153,7 +1497,8 @@ const SPR = {
 };
 
 const ENEMY_SPR = {
-  worm: SPR.worm, moth: SPR.moth, spore: SPR.spore, wraith: SPR.wraith, golem: SPR.golem, boss: SPR.boss
+  worm: SPR.worm, moth: SPR.moth, spore: SPR.spore, wraith: SPR.wraith, golem: SPR.golem, boss: SPR.boss,
+  beetle: CLASS_SPR.beetle, wisp: CLASS_SPR.wisp, warden: CLASS_SPR.warden, brood: CLASS_SPR.brood
 };
 
 /* ---------- state ---------- */
@@ -1170,7 +1515,9 @@ let lastHpShown = -1;
 const STORE_BEST = "deeparchive.best.v1";
 const STORE_MUTE = "deeparchive.mute.v1";
 const STORE_META = "deeparchive.meta.v1";
+const STORE_CLASS = "deeparchive.class.v1";
 let meta = { archive: {}, keepPage: null };
+let selectedClass = "archivist";
 
 function loadMeta() {
   try {
@@ -1272,7 +1619,12 @@ const sfx = {
   archive() { tone(700, 0.05, "triangle", 0.035); setTimeout(() => tone(930, 0.07, "triangle", 0.03), 50); },
   rewind() { tone(520, 0.2, "sine", 0.045, 130); setTimeout(() => tone(260, 0.22, "triangle", 0.04, 520), 120); setTimeout(() => tone(120, 0.2, "sawtooth", 0.04), 230); },
   page() { tone(587, 0.09, "triangle", 0.04); setTimeout(() => tone(880, 0.12, "triangle", 0.04), 80); setTimeout(() => tone(1175, 0.16, "sine", 0.035), 170); },
-  boss() { tone(110, 0.3, "sawtooth", 0.055, 70); setTimeout(() => tone(82, 0.4, "square", 0.05, 55), 140); }
+  boss() { tone(110, 0.3, "sawtooth", 0.055, 70); setTimeout(() => tone(82, 0.4, "square", 0.05, 55), 140); },
+  mark() { tone(640, 0.06, "sine", 0.04); setTimeout(() => tone(940, 0.09, "sine", 0.035), 55); },
+  shield() { tone(330, 0.1, "triangle", 0.045); setTimeout(() => tone(440, 0.14, "triangle", 0.04), 85); },
+  knife() { tone(760, 0.04, "square", 0.04); setTimeout(() => tone(300, 0.07, "triangle", 0.035), 45); },
+  flash() { [705, 940, 1180].forEach((f, i) => setTimeout(() => tone(f, 0.1, "triangle", 0.04), i * 55)); },
+  seal() { tone(220, 0.12, "square", 0.045); setTimeout(() => tone(440, 0.16, "triangle", 0.04), 110); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -1304,17 +1656,27 @@ function updateCamera() {
 }
 
 /* ---------- map rendering ---------- */
-const PAL_VIS = {
-  floorA: "#122b20", floorB: "#0f251b", floorDot: "#1a3d2d", floorLine: "#0c1f17",
-  wall: "#294f3d", wallTop: "#3e735a", wallShade: "#152c22", wallInner: "#1f3e30",
-  stairA: "#6be6a5", stairB: "#4fc492", stairC: "#3fa77a", stairD: "#2f805f",
-  stone: "#3a5547", stoneHi: "#567a67", water: "#2f7f97", waterHi: "#8ad7f2"
-};
-const PAL_MEM = {
-  floorA: "#091711", floorB: "#08140f", floorDot: "#0c1f17", floorLine: "#07120d",
-  wall: "#132a1f", wallTop: "#1b3a2c", wallShade: "#0a1711", wallInner: "#0f2119",
-  stairA: "#2b6049", stairB: "#255440", stairC: "#1f4837", stairD: "#183b2d",
-  stone: "#1d3329", stoneHi: "#29473a", water: "#1d4554", waterHi: "#336e82"
+const BIOME_PALETTES = {
+  green: {
+    bg: "#050d0a", glow: "107,230,165",
+    vis: { floorA: "#122b20", floorB: "#0f251b", floorDot: "#1a3d2d", wall: "#294f3d", wallTop: "#3e735a", wallShade: "#152c22", wallInner: "#1f3e30", stairA: "#6be6a5", stairB: "#4fc492", stairC: "#3fa77a", stairD: "#2f805f", stone: "#3a5547", stoneHi: "#567a67", water: "#2f7f97", waterHi: "#8ad7f2", sealed: "#ffb86c", sealedDark: "#8a5a2a" },
+    mem: { floorA: "#091711", floorB: "#08140f", floorDot: "#0c1f17", wall: "#132a1f", wallTop: "#1b3a2c", wallShade: "#0a1711", wallInner: "#0f2119", stairA: "#2b6049", stairB: "#255440", stairC: "#1f4837", stairD: "#183b2d", stone: "#1d3329", stoneHi: "#29473a", water: "#1d4554", waterHi: "#336e82", sealed: "#5a4030", sealedDark: "#3a2a1c" }
+  },
+  rust: {
+    bg: "#0d0705", glow: "255,184,108",
+    vis: { floorA: "#2c1b12", floorB: "#27170f", floorDot: "#3f2a1a", wall: "#5c3a22", wallTop: "#8a5a34", wallShade: "#2d1a10", wallInner: "#452a18", stairA: "#ffb86c", stairB: "#e09a55", stairC: "#c07f40", stairD: "#996330", stone: "#4a382c", stoneHi: "#6f5644", water: "#7a4a22", waterHi: "#ffb86c", sealed: "#ff8f7a", sealedDark: "#7a3a2a" },
+    mem: { floorA: "#170f0b", floorB: "#140d0a", floorDot: "#1f160f", wall: "#2e1d13", wallTop: "#42291a", wallShade: "#160d09", wallInner: "#23160e", stairA: "#6b4a30", stairB: "#5c3f29", stairC: "#4c3422", stairD: "#3c291b", stone: "#2a221c", stoneHi: "#3d3027", water: "#3d2a1a", waterHi: "#6b4a30", sealed: "#6b4438", sealedDark: "#3d2a22" }
+  },
+  ink: {
+    bg: "#040810", glow: "138,215,242",
+    vis: { floorA: "#101d2e", floorB: "#0d1826", floorDot: "#17293f", wall: "#263c5c", wallTop: "#3c5b8a", wallShade: "#101c2e", wallInner: "#1b2d47", stairA: "#8ad7f2", stairB: "#6fb8d6", stairC: "#589bb8", stairD: "#437c97", stone: "#2f4054", stoneHi: "#49607a", water: "#2b4a7a", waterHi: "#8ad7f2", sealed: "#b77be8", sealedDark: "#5c3f7a" },
+    mem: { floorA: "#091320", floorB: "#08101b", floorDot: "#0d1c2d", wall: "#18263a", wallTop: "#243a57", wallShade: "#0a1421", wallInner: "#112034", stairA: "#33546e", stairB: "#2b4760", stairC: "#243c51", stairD: "#1d3143", stone: "#1c2836", stoneHi: "#2b3c50", water: "#1b3050", waterHi: "#3c6a8a", sealed: "#4d3a63", sealedDark: "#2c2238" }
+  },
+  mold: {
+    bg: "#0a0610", glow: "201,139,255",
+    vis: { floorA: "#1d1427", floorB: "#180f21", floorDot: "#2c2040", wall: "#4a2f63", wallTop: "#6e4690", wallShade: "#24162f", wallInner: "#362249", stairA: "#c98bff", stairB: "#a86ee0", stairC: "#8a56bd", stairD: "#6c4298", stone: "#3b2c48", stoneHi: "#57406a", water: "#4a2f7a", waterHi: "#d4a6ff", sealed: "#ff8f7a", sealedDark: "#7a3a55" },
+    mem: { floorA: "#110b17", floorB: "#0e0914", floorDot: "#1a1425", wall: "#291b36", wallTop: "#3b274e", wallShade: "#140c1c", wallInner: "#1e1329", stairA: "#4d3563", stairB: "#412c54", stairC: "#352445", stairD: "#2a1c36", stone: "#221a2a", stoneHi: "#33273f", water: "#2a1c47", waterHi: "#5a3f7a", sealed: "#5c3d4a", sealedDark: "#35242c" }
+  }
 };
 
 function hash2(x, y) {
@@ -1323,8 +1685,8 @@ function hash2(x, y) {
   return h ^ (h >>> 16);
 }
 
-function drawTile(t, x, y, px, py, vis) {
-  const pal = vis ? PAL_VIS : PAL_MEM;
+function drawTile(t, x, y, px, py, vis, biomePal) {
+  const pal = vis ? biomePal.vis : biomePal.mem;
   if (t === C.T.WALL) {
     ctx.fillStyle = pal.wall;
     ctx.fillRect(px, py, TILE, TILE);
@@ -1368,6 +1730,14 @@ function drawTile(t, x, y, px, py, vis) {
     ctx.fillStyle = pal.water; ctx.fillRect(px + 5, py + 8, TILE - 10, TILE - 14);
     ctx.fillStyle = pal.waterHi; ctx.fillRect(px + 7, py + 10, TILE - 16, 2);
     ctx.fillRect(px + 9, py + 13, 3, 1);
+  } else if (t === C.T.SEALED) {
+    ctx.fillStyle = pal.stairC; ctx.fillRect(px + 4, py + 4, TILE - 8, 3);
+    ctx.fillStyle = pal.stairD; ctx.fillRect(px + 6, py + 8, TILE - 12, 3);
+    ctx.fillStyle = pal.stairD; ctx.fillRect(px + 8, py + 12, TILE - 16, 3);
+    ctx.fillStyle = pal.sealed; ctx.fillRect(px + 10, py + 15, 8, 8);
+    ctx.fillStyle = pal.sealedDark; ctx.fillRect(px + 11, py + 17, 6, 4);
+    ctx.fillStyle = pal.sealed; ctx.fillRect(px + 12, py + 13, 4, 3);
+    ctx.fillStyle = "#0a0f0c"; ctx.fillRect(px + 13, py + 18, 2, 3);
   }
 }
 
@@ -1381,8 +1751,10 @@ function drawGame(time) {
   const state = game;
   updateCamera();
   const w = camera.w, h = camera.h;
+  const biome = C.biomeForDepth(state.depth);
+  const biomePal = BIOME_PALETTES[biome.id] || BIOME_PALETTES.green;
   ctx.clearRect(0, 0, w, h);
-  ctx.fillStyle = "#050d0a";
+  ctx.fillStyle = biomePal.bg;
   ctx.fillRect(0, 0, w, h);
 
   // screen shake
@@ -1408,7 +1780,7 @@ function drawGame(time) {
       if (!vis && !seen) continue;
       const px = x * TILE - camera.x;
       const py = y * TILE - camera.y;
-      drawTile(state.tiles[i], x, y, px, py, vis);
+      drawTile(state.tiles[i], x, y, px, py, vis, biomePal);
     }
   }
 
@@ -1439,7 +1811,7 @@ function drawGame(time) {
     // shadow/aura
     ctx.fillStyle = "rgba(0,0,0,.28)";
     ctx.fillRect(px + 4, py + TILE - 5, TILE - 8, 3);
-    if (e.kind === "boss") {
+    if (C.ENEMIES[e.kind].boss) {
       ctx.fillStyle = e.enraged ? "rgba(255,143,122,.18)" : "rgba(183,123,232,.18)";
       ctx.fillRect(px, py, TILE, TILE);
       ctx.strokeStyle = e.enraged ? "rgba(255,143,122,.75)" : "rgba(183,123,232,.55)";
@@ -1453,13 +1825,20 @@ function drawGame(time) {
       ctx.fillRect(px + TILE - 8, py + 2, 4, 4);
     }
     if (spr) drawSprite(spr, px + 2, py + 2, TILE - 4);
+    if (e.marked) {
+      ctx.strokeStyle = "#ff8f7a";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(px + 2.5, py + 2.5, TILE - 5, TILE - 5);
+      ctx.fillStyle = "#ff8f7a";
+      ctx.fillRect(px + TILE / 2 - 2, py - 2, 4, 4);
+    }
     // hp bar when damaged or boss
-    if (e.hp < e.maxhp || e.kind === "boss") {
+    if (e.hp < e.maxhp || C.ENEMIES[e.kind].boss) {
       const bw = TILE - 8;
       const ratio = Math.max(0, e.hp / e.maxhp);
       ctx.fillStyle = "rgba(5,13,10,.85)";
       ctx.fillRect(px + 4, py + 1, bw, 3);
-      ctx.fillStyle = e.kind === "boss" ? "#c98bff" : "#ff8f7a";
+      ctx.fillStyle = C.ENEMIES[e.kind].boss ? "#c98bff" : "#ff8f7a";
       ctx.fillRect(px + 4, py + 1, Math.max(1, Math.round(bw * ratio)), 3);
     }
     ctx.restore();
@@ -1487,8 +1866,8 @@ function drawGame(time) {
     const cx = p.x * TILE - camera.x + TILE / 2;
     const cy = p.y * TILE - camera.y + TILE / 2;
     const g = ctx.createRadialGradient(cx, cy, TILE, cx, cy, TILE * 6.5);
-    g.addColorStop(0, "rgba(107,230,165,.09)");
-    g.addColorStop(1, "rgba(107,230,165,0)");
+    g.addColorStop(0, `rgba(${biomePal.glow},.09)`);
+    g.addColorStop(1, `rgba(${biomePal.glow},0)`);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
   }
@@ -1555,22 +1934,24 @@ function drawMinimap() {
       const seen = game.seen.has(i);
       if (!vis && !seen) continue;
       const t = game.tiles[i];
-      if (t === C.T.WALL) mctx.fillStyle = vis ? "#22463a" : "#13261d";
-      else if (t === C.T.STAIRS) mctx.fillStyle = vis ? "#6be6a5" : "#2c6650";
-      else if (t === C.T.FOUNTAIN) mctx.fillStyle = vis ? "#5ec8e8" : "#2a5866";
-      else mctx.fillStyle = vis ? "#394a3c" : "#1a2a21";
+      const mpal = BIOME_PALETTES[C.biomeForDepth(game.depth).id] || BIOME_PALETTES.green;
+      if (t === C.T.WALL) mctx.fillStyle = vis ? mpal.vis.wallTop : mpal.mem.wall;
+      else if (t === C.T.STAIRS) mctx.fillStyle = vis ? mpal.vis.stairA : mpal.mem.stairB;
+      else if (t === C.T.SEALED) mctx.fillStyle = vis ? mpal.vis.sealed : mpal.mem.sealed;
+      else if (t === C.T.FOUNTAIN) mctx.fillStyle = vis ? mpal.vis.waterHi : mpal.mem.water;
+      else mctx.fillStyle = vis ? mpal.vis.floorDot : mpal.mem.floorA;
       mctx.fillRect(x * cell, y * cell, cell, cell);
     }
   }
   // items / enemies seen now
   for (const it of game.items) {
     if (!game.visible.has(C.idx(it.x, it.y))) continue;
-    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
+    mctx.fillStyle = it.kind === "gold" ? "#e8c96b" : it.kind === "tape" ? "#b77be8" : it.kind === "potion" ? "#ffb86c" : "#8ad7f2";
     mctx.fillRect(it.x * cell + 1, it.y * cell + 1, cell - 2, cell - 2);
   }
   for (const e of game.enemies) {
     if (!game.visible.has(C.idx(e.x, e.y))) continue;
-    mctx.fillStyle = e.kind === "boss" ? "#c98bff" : "#ff8f7a";
+    mctx.fillStyle = C.ENEMIES[e.kind].boss ? "#c98bff" : "#ff8f7a";
     mctx.fillRect(e.x * cell + 1, e.y * cell + 1, cell - 2, cell - 2);
   }
   mctx.fillStyle = "#f2e8c9";
@@ -1610,17 +1991,34 @@ function updateHUD() {
     row.classList.toggle("empty", count === 0);
     row.disabled = count === 0 || phase !== "play" || game.status !== "playing";
   }
+  // shield & ability
+  const shieldEl = $("shieldText");
+  if ((p.shield || 0) > 0) { shieldEl.hidden = false; shieldEl.textContent = `щит ${p.shield}`; }
+  else { shieldEl.hidden = true; shieldEl.textContent = ""; }
+  const cls = C.CLASSES[game.classId] || C.CLASSES.archivist;
+  const cd = game.abilityCd || 0;
+  const canPlayNow = phase === "play" && game.status === "playing";
+  $("abilityBtn").innerHTML = `${escapeHtml(cls.ability.name)}${cd > 0 ? ` · ${cd}` : ""} <kbd>F</kbd>`;
+  $("abilityBtn").disabled = cd > 0 || !canPlayNow;
+  $("abilityBtn").title = cls.ability.desc;
+  $("abilityInfo").textContent = `${cls.ability.desc}${cd > 0 ? ` Перезарядка: ${cd}.` : " Готова."}`;
+  $("qAbility").querySelector(".qn").textContent = cls.ability.name;
+  $("qcAbility").textContent = cd > 0 ? String(cd) : "готова";
+  $("qAbility").disabled = cd > 0 || !canPlayNow;
+
   // touch quick counts
   $("qcHeal").textContent = "×" + p.potions.heal;
   $("qcStrength").textContent = "×" + p.potions.strength;
-  $("qcArmor").textContent = "×" + p.potions.armor;
+  $("qcArmor").textContent = "×" + (p.potions.armor || 0);
+  $("qcInk").textContent = "×" + (p.potions.ink || 0);
   for (const btn of document.querySelectorAll(".qbtn[data-potion]")) {
     const k = btn.dataset.potion;
-    btn.disabled = !p.potions[k] || phase !== "play" || game.status !== "playing";
+    btn.disabled = !(p.potions[k] > 0) || !canPlayNow;
   }
   // snapshot panel (unique mechanic)
   const snap = game.snapshot;
   const canPlay = phase === "play" && game.status === "playing";
+  const knownTotal = C.ENEMY_COUNT || 10;
   $("tapeCount").textContent = "×" + (p.tapes || 0);
   $("qcTapes").textContent = "×" + (p.tapes || 0);
   $("snapshotBtn").innerHTML = (snap ? "ОНОВИТИ ЗЛІПОК" : "ЗРОБИТИ ЗЛІПОК") + " <kbd>X</kbd>";
@@ -1641,8 +2039,8 @@ function updateHUD() {
   const archNames = Object.keys(game.archive || {}).map(k => (C.ENEMIES[k] ? C.ENEMIES[k].name : k));
   const archInfo = $("archiveInfo");
   archInfo.textContent = archNames.length
-    ? `Картотека ${archNames.length}/6 (вічна) · +1 шкоди: ${archNames.join(", ")}`
-    : "Картотека 0/6 (вічна) · перший запис виду дає +1 шкоди";
+    ? `Картотека ${archNames.length}/${knownTotal} (вічна) · +1 шкоди: ${archNames.join(", ")}`
+    : `Картотека 0/${knownTotal} (вічна) · перший запис виду дає +1 шкоди`;
   archInfo.classList.toggle("active", archNames.length > 0);
   // vibrate/flash on hp drop handled in processEvents
   lastHpShown = p.hp;
@@ -1709,7 +2107,12 @@ const LEGEND_ENTRIES = [
   { spr: SPR.gold, label: "Метал (бали)" },
   { spr: SPR.stairs, label: "Сходи вниз" },
   { spr: SPR.fountain, label: "Джерело: +12 HP" },
-  { spr: SPR.tape, label: "Котушка зліпка [X]" }
+  { spr: SPR.tape, label: "Котушка зліпка [X]" },
+  { spr: SPR["potion-ink"], label: "Сльоза чорнила: телепорт" },
+  { spr: CLASS_SPR.beetle, label: "Короїд (міцний)" },
+  { spr: CLASS_SPR.wisp, label: "Чорнильний вогник (далеко)" },
+  { spr: CLASS_SPR.warden, label: "Іржавий Доглядач (бос 4)" },
+  { spr: CLASS_SPR.brood, label: "Матка Хробаків (бос 8)" }
 ];
 function buildLegends() {
   for (const id of ["legend", "helpLegend"]) {
@@ -1757,13 +2160,21 @@ function processEvents(events) {
         addFloat(ev.x, ev.y, (ev.crit ? "КРИТ −" : "−") + ev.damage, ev.crit ? "#ffd166" : "#6be6a5", ev.crit);
         if (ev.crit) sfx.crit(); else sfx.hit();
         break;
-      case "enemyAttack":
-        addFloat(p.x, p.y, "−" + ev.damage, "#ff8f7a", ev.crit);
-        if (ev.damage >= 6 || ev.crit) effect.shakeUntil = now + 260;
-        effect.flashUntil = now + 240;
-        sfx.hurt();
-        if (navigator.vibrate) { try { navigator.vibrate(ev.damage >= 6 ? 30 : 14); } catch { /* ignore */ } }
+      case "enemyAttack": {
+        const lost = ev.hpDamage === undefined ? ev.damage : ev.hpDamage;
+        if (ev.absorbed > 0 && lost === 0) {
+          addFloat(p.x, p.y, "ЩИТ −" + ev.absorbed, "#8ad7f2", true);
+          sfx.shield();
+        } else {
+          addFloat(p.x, p.y, "−" + (lost > 0 ? lost : ev.damage), "#ff8f7a", ev.crit);
+          if (ev.absorbed > 0) addFloat(p.x, p.y - 0.3, "щит −" + ev.absorbed, "#8ad7f2");
+          if ((lost >= 6 || ev.crit)) effect.shakeUntil = now + 260;
+          effect.flashUntil = now + 240;
+          sfx.hurt();
+        }
+        if (navigator.vibrate) { try { navigator.vibrate((lost >= 6 || ev.crit) ? 30 : 14); } catch { /* ignore */ } }
         break;
+      }
       case "enemyDies": {
         addFloat(ev.x, ev.y, "+" + (ev.xp || 0) + " XP", "#ffd166");
         if (ev.elite) addFloat(ev.x, ev.y - 0.35, "ЕЛІТ ✕", "#ffd166", true);
@@ -1773,7 +2184,7 @@ function processEvents(events) {
       case "bossPhase":
         sfx.boss();
         effect.shakeUntil = now + 520;
-        showBanner("ПАТРІАРХ ЛЮТИТЬСЯ · +2 СПОРОВИКИ");
+        showBanner("БОС ЛЮТУЄТЬСЯ · КЛИЧЕ ПІДМОГУ");
         addFloat(ev.x, ev.y, "ЛЮТЬ!", "#ff8f7a", true);
         break;
       case "enemyBlink":
@@ -1792,6 +2203,43 @@ function processEvents(events) {
         sfx.archive();
         addFloat(ev.x, ev.y, "КАРТОТЕКА", "#b77be8");
         if (!meta.archive[ev.kind]) { meta.archive[ev.kind] = true; saveMeta(); }
+        break;
+      case "ability":
+        if (ev.ability === "mark") {
+          sfx.mark();
+          addFloat(ev.x, ev.y, "ПОЗНАЧЕНО", "#ff8f7a");
+        } else if (ev.ability === "shield") {
+          sfx.shield();
+          addFloat(p.x, p.y, "+ЩИТ", "#8ad7f2", true);
+        } else if (ev.ability === "knife") {
+          sfx.knife();
+          addFloat(ev.x, ev.y, (ev.crit ? "КРИТ −" : "−") + ev.damage, ev.crit ? "#ffd166" : "#f2e8c9", ev.crit);
+        } else if (ev.ability === "flash") {
+          sfx.flash();
+          effect.flashUntil = now + 180;
+          showBanner("СПАЛАХ ЗНАННЯ");
+        }
+        break;
+      case "abilityHit":
+        addFloat(ev.x, ev.y, "−" + ev.damage, "#b77be8");
+        break;
+      case "lifesteal":
+        addFloat(p.x, p.y, "+" + ev.amount, "#ff8f7a");
+        break;
+      case "thorns":
+        addFloat(ev.x, ev.y, "−" + ev.damage + " шипи", "#e8c96b");
+        break;
+      case "bossSeal":
+        sfx.seal();
+        showBanner("ПЕЧАТКУ ЗНЯТО · СХОДИ ВІДКРИТО");
+        addFloat(ev.x, ev.y, "ВІДКРИТО", "#6be6a5", true);
+        break;
+      case "bossReward":
+        addFloat(ev.x, ev.y, "+" + ev.gold, "#e8c96b", true);
+        sfx.pickup();
+        break;
+      case "sealed":
+        sfx.deny();
         break;
       case "snapshot":
         sfx.snapshot();
@@ -1812,7 +2260,9 @@ function processEvents(events) {
         break;
       case "potion":
         if (ev.kind === "heal" && ev.heal > 0) addFloat(p.x, p.y, "+" + ev.heal, "#6be6a5");
-        else if (ev.kind !== "heal") addFloat(p.x, p.y, ev.kind === "strength" ? "+АТК" : "+ЗАХ", "#ffb86c");
+        else if (ev.kind === "strength") addFloat(p.x, p.y, "+АТК", "#ffb86c");
+        else if (ev.kind === "armor") addFloat(p.x, p.y, "+ЗАХ", "#8ad7f2");
+        else if (ev.kind === "ink") addFloat(p.x, p.y, "ЧОРНИЛО", "#b77be8", true);
         sfx.potion();
         break;
       case "fountain":
@@ -1822,7 +2272,7 @@ function processEvents(events) {
       case "descend":
         sfx.stairs();
         didDescend = true;
-        showBanner(`ПОВЕРХ ${ev.depth} / ${C.MAX_DEPTH}`);
+        showBanner(`ПОВЕРХ ${ev.depth} / ${C.MAX_DEPTH} · ${C.biomeForDepth(ev.depth).name}`);
         $("log").dataset.forceScroll = "1";
         break;
       case "denied":
@@ -1864,7 +2314,7 @@ function showOverlay(el) { el.hidden = false; }
 
 function startRun(seed) {
   clearTimeout(endTimer);
-  game = C.newGame(seed, { archive: meta.archive, keepPage: meta.keepPage });
+  game = C.newGame(seed, { archive: meta.archive, keepPage: meta.keepPage }, selectedClass);
   phase = "play";
   effect = { floats: [], flashUntil: 0, shakeUntil: 0 };
   hover = null;
@@ -1899,10 +2349,43 @@ function buildBestLine() {
 function buildStartLine() {
   const parts = [buildBestLine()];
   const known = Object.keys(meta.archive || {}).filter(k => C.ENEMIES[k]).length;
-  parts.push(`Картотека: ${known}/6`);
+  parts.push(`Картотека: ${known}/${C.ENEMY_COUNT}`);
   const kp = meta.keepPage ? C.PAGES.find(x => x.id === meta.keepPage) : null;
   parts.push(kp ? `стартова сторінка: «${kp.name}»` : "сторінка в Архіві: не обрана");
   return parts.join(" · ");
+}
+
+/* ---------- class picker ---------- */
+function buildClassPicker() {
+  const box = $("classPicker");
+  box.innerHTML = "";
+  for (const id of Object.keys(C.CLASSES)) {
+    const cls = C.CLASSES[id];
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "class-card" + (id === selectedClass ? " selected" : "");
+    b.dataset.class = id;
+    const spr = CLASS_SPR[cls.sprite] || SPR.rat;
+    const c = cloneSprite(spr, 40);
+    c.setAttribute("aria-hidden", "true");
+    b.appendChild(c);
+    const nm = document.createElement("span"); nm.className = "cc-name"; nm.textContent = cls.name; b.appendChild(nm);
+    const st = document.createElement("span"); st.className = "cc-stats"; st.textContent = `HP ${cls.hp} · АТК ${cls.atk} · ЗАХ ${cls.def}${cls.fovBonus ? " · +" + cls.fovBonus + " зір" : ""}`; b.appendChild(st);
+    b.title = cls.ability.desc;
+    b.addEventListener("click", () => {
+      selectedClass = id;
+      saveValue(STORE_CLASS, id);
+      for (const el of box.querySelectorAll(".class-card")) el.classList.toggle("selected", el.dataset.class === id);
+      updateClassDetail();
+      sfx.page();
+    });
+    box.appendChild(b);
+  }
+  updateClassDetail();
+}
+function updateClassDetail() {
+  const cls = C.CLASSES[selectedClass] || C.CLASSES.archivist;
+  $("classDetail").innerHTML = `<b>${escapeHtml(cls.name)}</b> — ${escapeHtml(cls.title)}. Здібність «${escapeHtml(cls.ability.name)}» <kbd>F</kbd> (перезарядка ${cls.ability.cd}): ${escapeHtml(cls.ability.desc)}`;
 }
 
 /* ---------- archival pages overlay ---------- */
@@ -2045,7 +2528,7 @@ const KEY_DIRS = {
   Home: [-1, -1], PageUp: [1, -1], End: [-1, 1], PageDown: [1, 1]
 };
 const WAIT_KEYS = new Set(["Space", "Period", "Numpad5", "NumpadDecimal"]);
-const POTION_KEYS = { Digit1: "heal", Digit2: "strength", Digit3: "armor" };
+const POTION_KEYS = { Digit1: "heal", Digit2: "strength", Digit3: "armor", Digit4: "ink" };
 
 document.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
@@ -2097,6 +2580,11 @@ document.addEventListener("keydown", (e) => {
   if (code === "KeyX") {
     e.preventDefault();
     act(() => C.saveSnapshot(game));
+    return;
+  }
+  if (code === "KeyF") {
+    e.preventDefault();
+    act(() => C.useAbility(game));
   }
 });
 
@@ -2151,6 +2639,8 @@ $("helpOverlay").addEventListener("click", (e) => { if (e.target === $("helpOver
 $("muteBtn").addEventListener("click", toggleMute);
 $("snapshotBtn").addEventListener("click", () => act(() => C.saveSnapshot(game)));
 $("qSnapshot").addEventListener("click", () => act(() => C.saveSnapshot(game)));
+$("abilityBtn").addEventListener("click", () => act(() => C.useAbility(game)));
+$("qAbility").addEventListener("click", () => act(() => C.useAbility(game)));
 $("againBtn").addEventListener("click", () => startRun(newSeed()));
 $("sameSeedBtn").addEventListener("click", () => startRun(game.seedStr));
 $("shareBtn").addEventListener("click", shareResult);
@@ -2163,16 +2653,19 @@ if (window.ResizeObserver) {
 /* ---------- boot ---------- */
 function boot() {
   muted = loadNumber(STORE_MUTE, "0") === "1";
+  const savedClass = loadNumber(STORE_CLASS, "archivist");
+  selectedClass = C.CLASSES[savedClass] ? savedClass : "archivist";
   $("muteBtn").textContent = muted ? "×" : "♪";
   $("muteBtn").setAttribute("aria-pressed", muted ? "true" : "false");
   best = loadBest();
   meta = loadMeta();
   buildSidePanels();
   buildLegends();
+  buildClassPicker();
   $("startBest").textContent = buildStartLine();
 
   const seedParam = getSeedFromURL();
-  game = C.newGame(seedParam || randomSeed());
+  game = C.newGame(seedParam || randomSeed(), { archive: meta.archive, keepPage: meta.keepPage }, selectedClass);
   phase = "start";
   fitCanvas();
   updateHUD();
@@ -2196,7 +2689,7 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "2.0.0",
+  version: "3.0.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };
 

@@ -25,13 +25,14 @@ function blankArena(seed = "arena") {
   s.enemies = []; s.items = []; s.boss = null; s.stairs = null;
   s.seen = new Set(); s.visible = new Set();
   s.status = "playing"; s.depth = 1; s.turn = 0; s.log = [];
-  s.snapshot = null; s.archive = {}; s.pages = []; s.pageChoices = [];
+  s.snapshot = null; s.archive = {}; s.pages = []; s.pageChoices = []; s.classId = "archivist"; s.abilityCd = 0;
   s.stats = { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 };
   s.player = {
     x: 5, y: 5, hp: 28, maxhp: 28, level: 1, xp: 0, atkBase: 4, defBase: 0, gold: 0, tapes: 1,
     healBonus: 0, critBonus: 0, stealthBonus: 0, hunterBonus: 0, freeRewind: false,
+    fovBonus: 0, lifesteal: 0, thorns: 0, xpBonus: 0, descendHeal: 0, scarReduce: 0, goldBonus: 0, shield: 0,
     weapon: { ...C.WEAPONS[0] }, armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
-    potions: { heal: 1, strength: 0, armor: 0 }
+    potions: { heal: 1, strength: 0, armor: 0, ink: 0 }
   };
   s.rng = fixedRng([0.5]);
   return s;
@@ -78,12 +79,22 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
         seenPos.add(p);
       }
       ok(s.enemies.length > 0, `seed ${seed} d${d}: has enemies`);
+      const bossFloor = d % 4 === 0;
+      const bosses = s.enemies.filter(e => C.ENEMIES[e.kind].boss);
       if (d < MAX_DEPTH) {
-        ok(s.tiles[idx(s.stairs.x, s.stairs.y)] === T.STAIRS, `seed ${seed} d${d}: stairs tile placed`);
-        ok(!s.enemies.some(e => e.kind === "boss"), `seed ${seed} d${d}: no boss before final floor`);
+        if (bossFloor) {
+          eq(bosses.length, 1, `seed ${seed} d${d}: one mid-boss on boss floor`);
+          eq(bosses[0].kind, d === 4 ? "warden" : "brood", `seed ${seed} d${d}: correct mid-boss kind`);
+          ok(!!s.sealedStairs && s.tiles[idx(s.sealedStairs.x, s.sealedStairs.y)] === T.SEALED, `seed ${seed} d${d}: sealed stairs placed`);
+          ok(!s.tiles.includes(T.STAIRS), `seed ${seed} d${d}: no open stairs before mid-boss dies`);
+          eq(s.stairs, null, `seed ${seed} d${d}: stairs null while sealed`);
+        } else {
+          ok(s.tiles[idx(s.stairs.x, s.stairs.y)] === T.STAIRS, `seed ${seed} d${d}: stairs tile placed`);
+          eq(bosses.length, 0, `seed ${seed} d${d}: no boss on ordinary floor`);
+        }
       } else {
-        const bosses = s.enemies.filter(e => e.kind === "boss");
         eq(bosses.length, 1, `seed ${seed} d${d}: exactly one boss on final floor`);
+        eq(bosses[0].kind, "boss", `seed ${seed} d${d}: final boss is the Patriarch`);
         ok(!s.tiles.includes(T.STAIRS), `seed ${seed} d${d}: no stairs on final floor`);
       }
       eq(s.seen.size > 0, true, `seed ${seed} d${d}: fov initialised`);
@@ -605,7 +616,7 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
     ok(g.items.some(it => it.kind === "tape"), `seed ${seed}: floor 6 has a guaranteed tape`);
   }
   const g0 = newGame("start-tape");
-  eq(g0.player.tapes, 1, "player starts with one tape");
+  eq(g0.player.tapes, C.CLASSES.archivist.tapes, "archivist starts with class tape count");
   eq(g0.snapshot, null, "no snapshot at start");
   eq(Object.keys(g0.archive).length, 0, "archive empty at start");
 }
@@ -613,8 +624,8 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
 // ---------- 17. archival pages (build choices) ----------
 {
   const pageIds = C.PAGES.map(pg => pg.id);
-  eq(C.PAGES.length, 9, "nine archival pages available");
-  ok(new Set(pageIds).size === 9, "page ids unique");
+  eq(C.PAGES.length, 16, "sixteen archival pages available");
+  ok(new Set(pageIds).size === 16, "page ids unique");
 
   // rolls: 2 distinct choices, no repeats once owned
   const a = blankArena();
@@ -787,10 +798,10 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   ev = movePlayer(b, 1, 0);
   ok(ev.some(e => e.type === "bossPhase"), "boss phase event at half hp");
   eq(boss.enraged, true, "boss marked enraged");
-  eq(boss.atk, 13, "boss gains +2 attack on enrage (11 -> 13)");
+  eq(boss.atk, C.ENEMIES.boss.atk + 2, "boss gains +2 attack on enrage");
   eq(b.enemies.length, 3, "boss summons two spores");
   ok(b.enemies.filter(e => e.kind === "spore").length === 2, "summoned enemies are spores");
-  ok(b.log.some(l => l.text.includes("лютиться")), "boss phase logged");
+  ok(b.log.some(l => l.text.includes("лютується")), "boss phase logged");
 
   // elites appear on depth >= 3 and never boss
   let elites = 0;
@@ -838,6 +849,313 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   movePlayer(d, 1, 0);
   eq(d.depth, 2, "descended");
   eq(d.pageChoices.length, 2, "descending offers page choices");
+}
+
+// ---------- 21. playable classes ----------
+{
+  for (const id of Object.keys(C.CLASSES)) {
+    const cls = C.CLASSES[id];
+    const g = newGame("class-" + id, null, id);
+    eq(g.classId, id, `${id}: class stored`);
+    eq(g.player.maxhp, cls.hp, `${id}: max hp from class`);
+    eq(g.player.hp, cls.hp, `${id}: starts at full hp`);
+    eq(g.player.atkBase, cls.atk, `${id}: base attack from class`);
+    eq(g.player.defBase, cls.def, `${id}: base defense from class`);
+    eq(g.player.tapes, cls.tapes, `${id}: starting tapes from class`);
+    eq(C.getAttack(g.player), cls.atk + cls.weaponTier, `${id}: attack with class weapon`);
+    const armorBonus = cls.armorTier > 0 ? cls.armorTier : 0;
+    eq(C.getDefense(g.player), cls.def + armorBonus, `${id}: defense with class armor`);
+    eq(g.player.fovBonus, cls.fovBonus, `${id}: fov bonus`);
+    eq(typeof cls.ability.id, "string", `${id}: has an ability`);
+    ok(cls.ability.cd > 0, `${id}: ability has cooldown`);
+  }
+  eq(newGame("x", null, "nope").classId, "archivist", "unknown class falls back to archivist");
+  const badger = newGame("b", null, "badger");
+  eq(badger.player.armor.tier, 1, "badger starts with tier-1 armor");
+  eq(badger.player.armor.bonus, 1, "badger armor gives +1 defense");
+  const fox = newGame("f", null, "fox");
+  eq(C.getAttack(fox.player), 6, "fox starts with 5 atk + tier-1 weapon (6)");
+  const owl = newGame("o", null, "owl");
+  eq(owl.player.fovBonus, 2, "owl sees 2 tiles farther");
+  ok(owl.player.maxhp < badger.player.maxhp, "owl is squishier than badger");
+}
+
+// ---------- 22. active abilities ----------
+{
+  // archivist: mark target (+2 damage from you)
+  const s = blankArena();
+  s.classId = "archivist"; s.abilityCd = 0;
+  s.enemies = [makeFoe("worm", 7, 5, { hp: 30, maxhp: 30 })];
+  s.rng = fixedRng([0.5]);
+  C.computeFov(s);
+  let ev = C.useAbility(s);
+  ok(ev.some(e => e.type === "ability" && e.ability === "mark"), "mark ability event");
+  eq(s.enemies[0].marked, true, "nearest visible enemy marked");
+  eq(s.abilityCd, C.CLASSES.archivist.ability.cd, "mark cooldown set to max");
+  eq(ev.length > 0 && s.turn >= 1, true, "using an ability costs a turn");
+  // marked target takes +2 from player attacks: 5 atk + 2 mark + 1 variance = 8
+  const w2 = s.enemies[0];
+  s.player.x = 5; s.player.y = 5; w2.x = 6; w2.y = 5; w2.awake = false;
+  s.rng = fixedRng([0.99, 0.5]);
+  ev = movePlayer(s, 1, 0);
+  eq(ev.find(e => e.type === "playerAttack").damage, 8, "marked enemy takes +2 damage");
+  // cooldown blocks reuse and ticks down
+  eq(C.useAbility(s).some(e => e.type === "denied"), true, "ability blocked during cooldown");
+  s.enemies = [];
+  for (let i = 0; i < 5; i++) { s.rng = fixedRng([0.5]); C.waitTurn(s); }
+  eq(s.abilityCd, 0, "cooldown ticks down to zero after cd turns");
+  s.enemies = [makeFoe("worm", 7, 5)]; C.computeFov(s);
+  ok(C.useAbility(s).some(e => e.type === "ability"), "ability usable again after cooldown");
+  // no target -> denied, no turn, no cooldown
+  const none = blankArena();
+  none.classId = "archivist"; none.abilityCd = 0; none.enemies = []; C.computeFov(none);
+  const t0 = none.turn;
+  ok(C.useAbility(none).some(e => e.type === "denied"), "ability without target denied");
+  eq(none.turn, t0, "denied ability does not cost a turn");
+  eq(none.abilityCd, 0, "denied ability does not start cooldown");
+
+  // badger: shield absorbs damage
+  const b = blankArena();
+  b.classId = "badger"; b.abilityCd = 0; b.enemies = []; b.rng = fixedRng([0.5]);
+  ev = C.useAbility(b);
+  ok(ev.some(e => e.type === "ability" && e.ability === "shield"), "shield ability event");
+  eq(b.player.shield, 8, "shield grants 8");
+  eq(b.abilityCd, C.CLASSES.badger.ability.cd, "shield cooldown set");
+  b.enemies = [makeFoe("worm", 6, 5, { awake: true })];
+  b.rng = fixedRng([0.9, 0.9]); // worm deals 4
+  ev = C.waitTurn(b);
+  eq(b.player.hp, 28, "shield absorbed the whole first hit");
+  eq(b.player.shield, 4, "shield reduced by absorbed damage");
+  ok(ev.some(e => e.type === "enemyAttack" && e.absorbed === 4 && e.hpDamage === 0), "absorb event carries absorbed/hpDamage");
+  b.rng = fixedRng([0.9, 0.9]);
+  ev = C.waitTurn(b);
+  eq(b.player.shield, 0, "second hit drains remaining shield");
+  eq(b.player.hp, 28, "hp intact while shield holds");
+  b.rng = fixedRng([0.9, 0.9]);
+  ev = C.waitTurn(b);
+  eq(b.player.hp, 24, "third hit reaches hp after shield gone");
+
+  // fox: ranged knife hits nearest visible enemy within 5
+  const f = blankArena();
+  f.classId = "fox"; f.abilityCd = 0; f.player.atkBase = 5;
+  f.player.x = 5; f.player.y = 5;
+  f.enemies = [makeFoe("worm", 9, 5, { hp: 30, maxhp: 30, def: 0 }), makeFoe("worm", 7, 5, { hp: 30, maxhp: 30, def: 0 })];
+  f.rng = fixedRng([0.9, 0.9]); // variance 1 -> atk 6 + 1 = 7, no crit
+  C.computeFov(f);
+  ev = C.useAbility(f);
+  ok(ev.some(e => e.type === "ability" && e.ability === "knife"), "knife event");
+  ok(ev.some(e => e.type === "ability" && e.damage === 7), "knife damage = attack 6 + variance 1");
+  eq(f.enemies[1].hp, 23, "knife hits nearest target");
+  eq(f.enemies[0].hp, 30, "far target untouched");
+  eq(f.abilityCd, C.CLASSES.fox.ability.cd, "knife cooldown set");
+
+  // owl: flash hits every visible enemy, ignores defense
+  const o = blankArena();
+  o.classId = "owl"; o.abilityCd = 0;
+  o.player.x = 5; o.player.y = 5;
+  o.enemies = [makeFoe("spore", 7, 5, { hp: 20, maxhp: 20 }), makeFoe("golem", 5, 7, { hp: 30, maxhp: 30 })];
+  o.rng = fixedRng([0.5]);
+  C.computeFov(o);
+  ev = C.useAbility(o);
+  ok(ev.some(e => e.type === "ability" && e.ability === "flash"), "flash event");
+  eq(o.enemies[0].hp, 15, "flash hits spore for 4+level(1)=5 ignoring def 1");
+  eq(o.enemies[1].hp, 25, "flash hits golem for 5 ignoring def 2");
+  eq(o.abilityCd, C.CLASSES.owl.ability.cd, "flash cooldown set");
+
+  // flash can kill the final boss -> win
+  const w = blankArena();
+  w.classId = "owl"; w.abilityCd = 0; w.depth = C.MAX_DEPTH;
+  w.player.x = 5; w.player.y = 5;
+  w.enemies = [makeFoe("boss", 7, 5, { hp: 3, maxhp: 85 })];
+  w.rng = fixedRng([0.5]);
+  C.computeFov(w);
+  ev = C.useAbility(w);
+  eq(w.status, "won", "owl flash killing the final boss wins the run");
+  ok(ev.some(e => e.type === "win"), "win event from ability");
+}
+
+// ---------- 23. mid-bosses, sealed stairs, biomes ----------
+{
+  eq(C.biomeForDepth(1).id, "green", "biome 1 green");
+  eq(C.biomeForDepth(3).id, "green", "biome 3 green");
+  eq(C.biomeForDepth(4).id, "rust", "biome 4 rust");
+  eq(C.biomeForDepth(6).id, "rust", "biome 6 rust");
+  eq(C.biomeForDepth(7).id, "ink", "biome 7 ink");
+  eq(C.biomeForDepth(9).id, "ink", "biome 9 ink");
+  eq(C.biomeForDepth(10).id, "mold", "biome 10 mold");
+  eq(C.biomeForDepth(12).id, "mold", "biome 12 mold");
+
+  const g4 = newGame("boss-floor-4");
+  C.generateFloor(g4, 4);
+  const warden = g4.enemies.find(e => e.kind === "warden");
+  ok(!!warden, "floor 4 has the Rust Warden");
+  ok(g4.sealedStairs && g4.tiles[idx(g4.sealedStairs.x, g4.sealedStairs.y)] === T.SEALED, "floor 4 stairs sealed");
+  eq(g4.stairs, null, "no open stairs before warden dies");
+  ok(g4.log.some(l => l.text.includes("Іржавий Доглядач")), "floor 4 boss announced");
+
+  // warden enrages with beetles
+  const wb = blankArena();
+  wb.classId = "archivist"; wb.depth = 4; wb.abilityCd = 0;
+  wb.player.x = 5; wb.player.y = 5;
+  const wbBoss = makeFoe("warden", 6, 5, { hp: 20, maxhp: 38, awake: true });
+  wb.enemies = [wbBoss];
+  wb.rng = fixedRng([0.99, 0.05]); // crit: atk 5 - def 3 + 1 = 3 -> 6 dmg -> hp 14 <= 19
+  let ev = movePlayer(wb, 1, 0);
+  ok(ev.some(e => e.type === "bossPhase"), "warden enrage event");
+  eq(wbBoss.enraged, true, "warden enraged");
+  eq(wbBoss.atk, 9, "warden enrage +1 attack (8 -> 9)");
+  ok(wb.enemies.filter(e => e.kind === "beetle").length === 2, "warden summons two beetles");
+
+  // killing a mid-boss unseals stairs, rewards gold & a tape, does not win
+  const kb = blankArena();
+  kb.player.x = 5; kb.player.y = 5; kb.depth = 4;
+  kb.tiles[idx(7, 5)] = T.SEALED;
+  kb.sealedStairs = { x: 7, y: 5 };
+  kb.stairs = null;
+  kb.enemies = [makeFoe("warden", 6, 5, { hp: 2, maxhp: 38, awake: true })];
+  kb.rng = fixedRng([0.99, 0.5]);
+  const goldBefore = kb.player.gold;
+  ev = movePlayer(kb, 1, 0);
+  ok(ev.some(e => e.type === "bossSeal"), "bossSeal event emitted");
+  eq(kb.status, "playing", "mid-boss kill does not end the run");
+  eq(kb.tiles[idx(7, 5)], T.STAIRS, "stairs unsealed after mid-boss dies");
+  ok(!!kb.stairs && kb.stairs.x === 7 && kb.stairs.y === 5, "stairs registered");
+  eq(kb.player.gold, goldBefore + 15 + 4 * 2, "mid-boss gives gold reward");
+  ok(kb.items.some(it => it.kind === "tape" && it.x === 6 && it.y === 5), "mid-boss drops a tape");
+
+  // sealed stairs block descent until boss dies
+  const st = blankArena();
+  st.player.x = 5; st.player.y = 5; st.depth = 4;
+  st.tiles[idx(6, 5)] = T.SEALED;
+  st.rng = fixedRng([0.5]);
+  ev = movePlayer(st, 1, 0);
+  ok(ev.some(e => e.type === "sealed"), "sealed event emitted");
+  eq(st.depth, 4, "cannot descend through sealed stairs");
+  ok(st.log.some(l => l.text.includes("запечатано")), "sealed stairs message logged");
+
+  const g8 = newGame("boss-floor-8");
+  C.generateFloor(g8, 8);
+  ok(g8.enemies.some(e => e.kind === "brood"), "floor 8 has the Brood Mother");
+  const g12 = newGame("boss-floor-12");
+  C.generateFloor(g12, 12);
+  ok(g12.enemies.some(e => e.kind === "boss"), "floor 12 has the final Patriarch");
+  eq(C.ENEMY_COUNT, Object.keys(C.ENEMIES).length, "enemy count export matches catalogue");
+}
+
+// ---------- 24. tear of ink & wisp ----------
+{
+  const s = blankArena();
+  s.player.x = 5; s.player.y = 5; s.player.potions.ink = 1;
+  s.rng = fixedRng([0.5]);
+  const ev = C.usePotion(s, "ink");
+  ok(ev.some(e => e.type === "potion" && e.kind === "ink"), "ink potion event");
+  ok(!(s.player.x === 5 && s.player.y === 5), "ink potion teleports the player");
+  eq(s.player.potions.ink, 0, "ink potion consumed");
+  eq(s.tiles[idx(s.player.x, s.player.y)] !== T.WALL, true, "teleport lands on a walkable tile");
+  eq(!!C.enemyAt(s, s.player.x, s.player.y), false, "teleport never lands on an enemy");
+  eq(s.turn, 1, "ink potion costs a turn");
+
+  const w = blankArena();
+  w.player.x = 5; w.player.y = 5; w.player.defBase = 0;
+  const wisp = makeFoe("wisp", 8, 5, { awake: true });
+  w.enemies = [wisp];
+  w.rng = fixedRng([0.9, 0.9]); // atk 4 + variance 1 = 5
+  let ev2 = C.waitTurn(w);
+  ok(ev2.some(e => e.type === "enemyAttack" && e.ranged && e.kind === "wisp"), "wisp shoots from range");
+  eq(w.player.hp, 23, "wisp shot deals 5");
+  eq(wisp.x, 8, "wisp does not move while shooting");
+  eq(wisp.shootCd, 2, "wisp cooldown 2");
+  w.rng = fixedRng([0.5]);
+  ev2 = C.waitTurn(w);
+  ok(!ev2.some(e => e.type === "enemyAttack" && e.ranged), "wisp does not shoot during cooldown");
+  ok(wisp.x < 8, "wisp advances during cooldown");
+}
+
+// ---------- 25. new archival pages ----------
+{
+  const apply = (id) => { const st = blankArena(); st.pageChoices = [id]; C.choosePage(st, 0); return st; };
+
+  // leech
+  let st = apply("leech");
+  st.player.x = 5; st.player.y = 5; st.player.hp = 10;
+  st.enemies = [makeFoe("worm", 6, 5, { hp: 2, maxhp: 6 })];
+  st.rng = fixedRng([0.99, 0.5]);
+  let ev = movePlayer(st, 1, 0);
+  eq(st.player.hp, 12, "leech heals 2 on kill");
+  ok(ev.some(e => e.type === "lifesteal" && e.amount === 2), "lifesteal event");
+
+  // thorns
+  st = apply("thorns");
+  st.player.x = 5; st.player.y = 5;
+  const worm = makeFoe("worm", 6, 5, { awake: true, hp: 6, maxhp: 6 });
+  st.enemies = [worm];
+  st.rng = fixedRng([0.9, 0.9]); // worm deals 4
+  ev = waitTurn(st);
+  eq(st.player.hp, 24, "thorns does not prevent damage");
+  eq(worm.hp, 4, "melee attacker takes 2 thorns damage");
+  ok(ev.some(e => e.type === "thorns"), "thorns event");
+  // thorns can kill
+  const st2 = apply("thorns");
+  st2.player.x = 5; st2.player.y = 5;
+  st2.enemies = [makeFoe("worm", 6, 5, { awake: true, hp: 2, maxhp: 6 })];
+  st2.rng = fixedRng([0.9, 0.9]);
+  ev = waitTurn(st2);
+  eq(st2.enemies.length, 0, "thorns kill attacker at <=2 hp");
+  ok(ev.some(e => e.type === "enemyDies"), "thorns kill event");
+  eq(st2.status, "playing", "player survives");
+
+  // fov
+  const v0 = blankArena(); v0.player.x = 5; v0.player.y = 5; v0.enemies = []; C.computeFov(v0);
+  const v1 = apply("fov"); v1.player.x = 5; v1.player.y = 5; v1.enemies = []; C.computeFov(v1);
+  ok(v1.visible.size > v0.visible.size, "fov page increases visible tiles");
+  let maxD = 0; for (const i of v1.visible) { const x = i % W, y = Math.floor(i / W); maxD = Math.max(maxD, Math.max(Math.abs(x - 5), Math.abs(y - 5))); }
+  eq(maxD, 10, "fov page extends sight to radius 10");
+
+  // xp
+  st = apply("xp");
+  st.player.x = 5; st.player.y = 5;
+  st.enemies = [makeFoe("worm", 6, 5, { hp: 2, maxhp: 6 })];
+  st.rng = fixedRng([0.99, 0.5]);
+  movePlayer(st, 1, 0);
+  eq(st.player.xp, Math.round(3 * 1.25), "xp page gives +25% (3 -> 4)");
+
+  // descend heal
+  st = apply("descend");
+  st.player.x = 5; st.player.y = 5; st.player.hp = 10;
+  st.tiles[idx(6, 5)] = T.STAIRS; st.stairs = { x: 6, y: 5 };
+  st.rng = C.makeRng(C.hashSeed("descend-page"));
+  ev = movePlayer(st, 1, 0);
+  eq(st.depth, 2, "descended");
+  eq(st.player.hp, 16, "descend page heals 6 on new floor");
+  ok(ev.some(e => e.type === "descendHeal" && e.amount === 6), "descendHeal event");
+
+  // scar reduction
+  st = apply("scar");
+  st.player.hp = 28; st.player.tapes = 1; st.rng = fixedRng([0.5]);
+  C.saveSnapshot(st);
+  st.player.hp = 1;
+  st.enemies = [makeFoe("worm", 6, 5, { awake: true })];
+  st.rng = fixedRng([0.9, 0.9]);
+  ev = waitTurn(st);
+  ok(ev.some(e => e.type === "rewind" && e.scarAmount === 1), "scar page reduces scar to 1");
+  eq(st.player.maxhp, 27, "scar page: max hp 28 -> 27");
+
+  // gold bonus
+  st = apply("gold");
+  st.player.x = 5; st.player.y = 5;
+  st.items = [{ x: 6, y: 5, kind: "gold", amount: 12 }];
+  st.rng = fixedRng([0.5]);
+  movePlayer(st, 1, 0);
+  eq(st.player.gold, 15, "gold page gives +25% (12 -> 15)");
+
+  // gear tiers up to 8
+  eq(C.WEAPONS.length, 8, "eight weapon tiers");
+  eq(C.ARMORS.length, 8, "eight armor tiers");
+  const last = newGame("tier-check");
+  C.generateFloor(last, 12);
+  const gear = last.items.find(it => it.kind === "gear");
+  ok(!!gear, "final floor places a gear drop");
+  eq(gear.tier, 8, "final floor gear is tier 8");
 }
 
 // ---------- 13. fixed action script determinism ----------

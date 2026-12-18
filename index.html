@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Глибини Архіву — покроковий рогалик</title>
+<meta name="description" content="Глибини Архіву — покроковий рогалик: щур-архівіст спускається крізь 8 поверхів гнилі по Останній Том. Процедурні підземелля, бій, предмети, перманентна смерть.">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="crt" aria-hidden="true"></div>
+
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">ГЛИБИНИ АРХІВУ</span>
+      <span class="tag">рогалик · поверх <b id="depth" style="color:var(--green)">1</b>/8</span>
+    </div>
+    <div class="top-right">
+      <span class="seed" title="Насіння забігу">насіння <code id="seedText">—</code></span>
+      <button type="button" id="helpBtn" aria-label="Довідка">?</button>
+      <button type="button" id="muteBtn" aria-label="Звук">♪</button>
+    </div>
+  </header>
+
+  <section class="vitals" aria-label="Стан персонажа">
+    <div class="vhp">
+      <span class="lab">HP</span>
+      <div class="bar hpbar"><i id="hpFill"></i></div>
+      <span class="num" id="hpText">28/28</span>
+    </div>
+    <div class="stat"><span>рівень</span><b id="lvl">1</b></div>
+    <div class="vxp">
+      <span class="lab">досвід</span>
+      <div class="bar xpbar"><i id="xpFill"></i></div>
+    </div>
+    <div class="stat"><span>атака</span><b id="atk">5</b></div>
+    <div class="stat"><span>захист</span><b id="def">0</b></div>
+    <div class="stat"><span>метал</span><b id="gold">0</b></div>
+    <div class="stat score"><span>рахунок</span><b id="score">0</b></div>
+  </section>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="map" aria-label="Карта підземелля. Рухайся стрілками, WASD або кліком."></canvas>
+        <div class="banner" id="banner" hidden></div>
+      </div>
+
+      <div class="touch" id="touch" aria-label="Сенсорне керування">
+        <div class="dpad">
+          <button type="button" data-dx="-1" data-dy="-1" aria-label="Вгору-ліворуч">↖</button>
+          <button type="button" data-dx="0" data-dy="-1" aria-label="Вгору">↑</button>
+          <button type="button" data-dx="1" data-dy="-1" aria-label="Вгору-праворуч">↗</button>
+          <button type="button" data-dx="-1" data-dy="0" aria-label="Ліворуч">←</button>
+          <button type="button" data-dx="0" data-dy="0" aria-label="Зачекати">·</button>
+          <button type="button" data-dx="1" data-dy="0" aria-label="Праворуч">→</button>
+          <button type="button" data-dx="-1" data-dy="1" aria-label="Вниз-ліворуч">↙</button>
+          <button type="button" data-dx="0" data-dy="1" aria-label="Вниз">↓</button>
+          <button type="button" data-dx="1" data-dy="1" aria-label="Вниз-праворуч">↘</button>
+        </div>
+        <div class="quick">
+          <button type="button" class="qbtn" data-potion="heal"><span class="qi">1</span><span class="qn">Настій життя</span><span class="qc" id="qcHeal">×0</span></button>
+          <button type="button" class="qbtn" data-potion="strength"><span class="qi">2</span><span class="qn">Сік сили</span><span class="qc" id="qcStrength">×0</span></button>
+          <button type="button" class="qbtn" data-potion="armor"><span class="qi">3</span><span class="qn">Відвар броні</span><span class="qc" id="qcArmor">×0</span></button>
+        </div>
+      </div>
+
+      <div class="log" id="log" aria-live="polite" aria-label="Журнал подій"></div>
+    </section>
+
+    <aside class="side">
+      <section class="panel">
+        <h2>Спорядження</h2>
+        <div class="equip">
+          <div><span>Зброя</span><b id="weaponName">Зламана лінійка +1</b></div>
+          <div><span>Броня</span><b id="armorName">Фартух архівіста +0</b></div>
+        </div>
+        <h2>Настої <small>клавіші 1–3</small></h2>
+        <div class="potions" id="potions"></div>
+      </section>
+
+      <section class="panel map-panel">
+        <h2>Схема поверху</h2>
+        <canvas id="minimap" width="204" height="132" aria-label="Мінімапа"></canvas>
+        <div class="legend" id="legend"></div>
+      </section>
+    </aside>
+  </main>
+
+  <footer>
+    <span>Глибини Архіву · v1.0 · MIT</span>
+    <span>крок за кроком · <a href="https://github.com/Vo1ic/deep-archive" id="repoLink">код і правила</a></span>
+  </footer>
+</div>
+
+<!-- ПОЧАТОК -->
+<div class="overlay" id="startOverlay">
+  <div class="dialog start">
+    <div class="kicker">покроковий рогалик · 8 поверхів · одна спроба</div>
+    <h1>ГЛИБИНИ<br><span class="accent">АРХІВУ</span></h1>
+    <p class="lead">Ти — щур-архівіст. Унизу, на восьмому поверсі, гниль тримає <b>Останній Том</b>, і кожен поверх хоче тебе зупинити. Спускайся. Бий. Збирай. Не помирай.</p>
+    <div class="how">
+      <div><span class="n">1</span><b>Рухайся</b><small>WASD / стрілки / 8 напрямків клавішами Q E Z C / клік по карті</small></div>
+      <div><span class="n">2</span><b>Бий</b><small>просто наступи на ворога — удар відбудеться сам. Вороги ходять після кожного твого кроку.</small></div>
+      <div><span class="n">3</span><b>Шукай</b><small>настої (1–3), кращу зброю й броню, джерела зцілення та сходи вниз</small></div>
+      <div><span class="n">4</span><b>Не помирай</b><small>три ворожі удари — і все. Смерть перманентна. Один забіг — одна історія.</small></div>
+    </div>
+    <div class="best-line" id="startBest">Найкращий результат: ще немає</div>
+    <div class="overlay-btns">
+      <button type="button" class="primary big" id="startBtn">ПОЧАТИ СПУСК</button>
+      <button type="button" id="startHelpBtn">Керування та легенда</button>
+    </div>
+    <div class="tiny">Усе генеративно й без сервера. Рекорд зберігається лише в цьому браузері.</div>
+  </div>
+</div>
+
+<!-- ФІНАЛ -->
+<div class="overlay" id="endOverlay" hidden>
+  <div class="dialog end">
+    <div class="kicker" id="endKicker">забіг завершено</div>
+    <h1 id="endTitle">ТИ ПАВ</h1>
+    <p class="lead" id="endText"></p>
+    <div class="end-stats">
+      <div><span>рахунок</span><b id="endScore">0</b></div>
+      <div><span>поверх</span><b id="endDepth">1</b></div>
+      <div><span>вбито</span><b id="endKills">0</b></div>
+      <div><span>метал</span><b id="endGold">0</b></div>
+      <div><span>рівень</span><b id="endLevel">1</b></div>
+      <div><span>кроків</span><b id="endSteps">0</b></div>
+    </div>
+    <div class="best-line" id="endBest"></div>
+    <div class="overlay-btns">
+      <button type="button" class="primary big" id="againBtn">ЩЕ РАЗ</button>
+      <button type="button" id="sameSeedBtn">ТЕ САМЕ НАСІННЯ</button>
+      <button type="button" id="shareBtn">ПОДІЛИТИСЯ</button>
+    </div>
+    <div class="tiny" id="shareNote">Enter — ще раз · M — звук</div>
+  </div>
+</div>
+
+<!-- ДОВІДКА -->
+<div class="overlay" id="helpOverlay" hidden>
+  <div class="dialog help">
+    <div class="kicker">довідка</div>
+    <h1>ЯК ГРАТИ</h1>
+    <div class="help-grid">
+      <section>
+        <h2>Керування</h2>
+        <ul>
+          <li><kbd>WASD</kbd> / <kbd>стрілки</kbd> — крок у чотири боки</li>
+          <li><kbd>Q</kbd> <kbd>E</kbd> <kbd>Z</kbd> <kbd>C</kbd> або <kbd>Numpad</kbd> — діагоналі</li>
+          <li><kbd>Space</kbd> або <kbd>.</kbd> — почекати один хід</li>
+          <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> — випити настій</li>
+          <li><b>клік / тап по карті</b> — крок у той бік (можна навести на ворога — удар)</li>
+        </ul>
+        <h2>Правила</h2>
+        <ul>
+          <li>Наступив на ворога — ударив. Ворог наступив на тебе — ударив він.</li>
+          <li>Гниль сидить на своїх полицях і прокинеться, коли ти підійдеш близько.</li>
+          <li>Сходи <b>↓</b> ведуть на наступний поверх. На 8-му чекає Пліснявий Патріарх.</li>
+          <li>Переміг Патріарха — Останній Том у тебе, забіг виграно.</li>
+          <li>Настої витрачаються; кращий метал, зброя й броня екіпіруються самі.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>Легенда</h2>
+        <div class="legend help-legend" id="helpLegend"></div>
+        <h2>Нагороди й рахунок</h2>
+        <ul>
+          <li><b>+3…15 XP</b> — за ворогів; новий рівень: <b>+6 макс. HP, +1 атака, +10 HP</b></li>
+          <li>Рахунок = метал + вбивства×5 + (поверх−1)×30 + рівень×15 (+500 за перемогу)</li>
+          <li>Настої й екіпірування використовуються одразу; зайва зброя/броня стає металом.</li>
+        </ul>
+      </section>
+    </div>
+    <div class="overlay-btns">
+      <button type="button" class="primary" id="closeHelpBtn">ЗРОЗУМІЛО</button>
+    </div>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{
+  "name": "deep-archive",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Глибини Архіву — покроковий рогалик у браузері: 8 процедурних поверхів, бій, предмети, перманентна смерть.",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node tests/core.test.mjs"
+  },
+  "license": "MIT"
+}

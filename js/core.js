@@ -1,0 +1,755 @@
+/* ГЛИБИНИ АРХІВУ — core roguelike logic. Pure JS, no DOM, deterministic per seed. */
+
+export const W = 34;
+export const H = 22;
+export const MAX_DEPTH = 8;
+export const FOV_RADIUS = 8;
+
+export const T = { WALL: 0, FLOOR: 1, STAIRS: 2, FOUNTAIN: 3 };
+
+export const POTIONS = {
+  heal:     { key: "heal",     name: "Настій життя",   desc: "Відновлює 12 HP",       hotkey: "1" },
+  strength: { key: "strength", name: "Сік сили",       desc: "Назавжди +1 до атаки",  hotkey: "2" },
+  armor:    { key: "armor",    name: "Відвар броні",   desc: "Назавжди +1 до захисту", hotkey: "3" }
+};
+
+export const ENEMIES = {
+  worm:   { kind: "worm",   name: "Хробак",           hp: 6,  atk: 3, def: 0, xp: 3,  aggro: 6 },
+  moth:   { kind: "moth",   name: "Міль",             hp: 5,  atk: 3, def: 0, xp: 4,  aggro: 7 },
+  spore:  { kind: "spore",  name: "Споровик",         hp: 9,  atk: 4, def: 1, xp: 6,  aggro: 6 },
+  wraith: { kind: "wraith", name: "Чорнильна тінь",   hp: 12, atk: 5, def: 1, xp: 9,  aggro: 7 },
+  golem:  { kind: "golem",  name: "Пилоголем",        hp: 22, atk: 7, def: 2, xp: 15, aggro: 6 },
+  boss:   { kind: "boss",   name: "Пліснявий Патріарх", hp: 70, atk: 11, def: 3, xp: 60, aggro: 14 }
+};
+
+export const WEAPONS = [
+  { tier: 1, name: "Зламана лінійка",  bonus: 1 },
+  { tier: 2, name: "Сталевий корінець", bonus: 2 },
+  { tier: 3, name: "Різак палітурника", bonus: 3 },
+  { tier: 4, name: "Голка вартового",   bonus: 4 },
+  { tier: 5, name: "Скалка титана",     bonus: 5 }
+];
+
+export const ARMORS = [
+  { tier: 1, name: "Картонна палітурка",     bonus: 1 },
+  { tier: 2, name: "Шкіряний футляр",        bonus: 2 },
+  { tier: 3, name: "Кольчужна обкладинка",   bonus: 3 },
+  { tier: 4, name: "Лати з фольги",          bonus: 4 },
+  { tier: 5, name: "Панцир переплетінь",     bonus: 5 }
+];
+
+const DIRS8 = [
+  [-1, -1], [0, -1], [1, -1],
+  [-1,  0],          [1,  0],
+  [-1,  1], [0,  1], [1,  1]
+];
+const DIRS4 = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+
+export function idx(x, y) { return y * W + x; }
+export function inBounds(x, y) { return x >= 0 && y >= 0 && x < W && y < H; }
+export function chebyshev(ax, ay, bx, by) { return Math.max(Math.abs(ax - bx), Math.abs(ay - by)); }
+
+/* ---------- rng ---------- */
+export function hashSeed(seed) {
+  const s = String(seed);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) || 1;
+}
+
+export function makeRng(seedNum) {
+  let a = seedNum >>> 0;
+  return function rng() {
+    a |= 0;
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randInt(rng, min, max) { return min + Math.floor(rng() * (max - min + 1)); }
+
+/* ---------- helpers ---------- */
+export function tileAt(state, x, y) {
+  if (!inBounds(x, y)) return T.WALL;
+  return state.tiles[idx(x, y)];
+}
+
+export function walkable(state, x, y) {
+  return inBounds(x, y) && state.tiles[idx(x, y)] !== T.WALL;
+}
+
+export function enemyAt(state, x, y, ignore) {
+  for (const e of state.enemies) {
+    if (e !== ignore && e.hp > 0 && e.x === x && e.y === y) return e;
+  }
+  return null;
+}
+
+export function getAttack(player) { return player.atkBase + player.weapon.bonus; }
+export function getDefense(player) { return player.defBase + player.armor.bonus; }
+export function xpToNext(level) { return 14 * level; }
+
+export function score(state) {
+  const won = state.status === "won" ? 500 : 0;
+  return state.player.gold + state.stats.kills * 5 + (state.depth - 1) * 30 + state.player.level * 15 + won;
+}
+
+export function log(state, text, cls) {
+  state.log.push({ text, cls: cls || "dim", depth: state.depth, turn: state.turn });
+  if (state.log.length > 120) state.log.splice(0, state.log.length - 120);
+}
+
+/* ---------- game setup ---------- */
+export function newGame(seed) {
+  const seedStr = seed === undefined || seed === null || seed === "" ? String(Math.floor(Math.random() * 1e9)) : String(seed);
+  const rng = makeRng(hashSeed(seedStr));
+  const state = {
+    seedStr,
+    rng,
+    width: W,
+    height: H,
+    maxDepth: MAX_DEPTH,
+    depth: 0,
+    tiles: [],
+    rooms: [],
+    seen: new Set(),
+    visible: new Set(),
+    enemies: [],
+    items: [],
+    status: "playing",
+    turn: 0,
+    log: [],
+    stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0 },
+    player: {
+      x: 0, y: 0,
+      hp: 28, maxhp: 28,
+      level: 1, xp: 0,
+      atkBase: 4, defBase: 0,
+      gold: 0,
+      weapon: { ...WEAPONS[0] },
+      armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
+      potions: { heal: 1, strength: 0, armor: 0 }
+    }
+  };
+  state.luck = { lastFountainHeal: 12 };
+  generateFloor(state, 1);
+  log(state, "Ти — щур-архівіст. Унизу, на 8-му поверсі, гниль тримає Останній Том.", "story");
+  log(state, "Крок за кроком спускайся, бий гниль і не дай їй забрати тебе.", "dim");
+  return state;
+}
+
+/* ---------- dungeon generation ---------- */
+function roomOverlaps(a, b) {
+  return !(a.x + a.w + 1 < b.x || b.x + b.w + 1 < a.x || a.y + a.h + 1 < b.y || b.y + b.h + 1 < a.y);
+}
+
+function carveH(state, x0, x1, y) {
+  for (let x = Math.min(x0, x1); x <= Math.max(x0, x1); x++) state.tiles[idx(x, y)] = T.FLOOR;
+}
+function carveV(state, y0, y1, x) {
+  for (let y = Math.min(y0, y1); y <= Math.max(y0, y1); y++) state.tiles[idx(x, y)] = T.FLOOR;
+}
+function carveCorridor(state, a, b) {
+  if (state.rng() < 0.5) { carveH(state, a.x, b.x, a.y); carveV(state, a.y, b.y, b.x); }
+  else { carveV(state, a.y, b.y, a.x); carveH(state, a.x, b.x, b.y); }
+}
+
+function buildLayout(state) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const tiles = new Array(W * H).fill(T.WALL);
+    const rooms = [];
+    const target = randInt(state.rng, 6, 8);
+    let tries = 0;
+    while (rooms.length < target && tries < 260) {
+      tries++;
+      const w = randInt(state.rng, 4, 9);
+      const h = randInt(state.rng, 3, 6);
+      const x = randInt(state.rng, 1, W - w - 1);
+      const y = randInt(state.rng, 1, H - h - 1);
+      const room = { x, y, w, h, cx: x + (w >> 1), cy: y + (h >> 1) };
+      if (rooms.some(r => roomOverlaps(r, room))) continue;
+      rooms.push(room);
+      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) tiles[idx(xx, yy)] = T.FLOOR;
+    }
+    if (rooms.length < 4) continue;
+    state.tiles = tiles;
+    // chain-connect rooms so everything is reachable
+    for (let i = 1; i < rooms.length; i++) carveCorridor(state, rooms[i - 1], rooms[i]);
+    // a few loops for less linear layouts
+    const loops = 1 + Math.floor(state.rng() * Math.max(1, rooms.length / 3));
+    for (let i = 0; i < loops; i++) {
+      const a = rooms[randInt(state.rng, 0, rooms.length - 1)];
+      const b = rooms[randInt(state.rng, 0, rooms.length - 1)];
+      if (a !== b) carveCorridor(state, a, b);
+    }
+    state.rooms = rooms;
+    return true;
+  }
+  return false;
+}
+
+function bfsDist(state, sx, sy, diag) {
+  const dist = new Int16Array(W * H).fill(-1);
+  if (!walkable(state, sx, sy)) return dist;
+  const q = [idx(sx, sy)];
+  dist[idx(sx, sy)] = 0;
+  for (let head = 0; head < q.length; head++) {
+    const cur = q[head];
+    const cx = cur % W, cy = (cur - cx) / W;
+    const dirs = diag ? DIRS8 : DIRS4;
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (!walkable(state, nx, ny)) continue;
+      if (dx !== 0 && dy !== 0) {
+        if (!walkable(state, cx + dx, cy) || !walkable(state, cx, cy + dy)) continue;
+      }
+      const ni = idx(nx, ny);
+      if (dist[ni] !== -1) continue;
+      dist[ni] = dist[cur] + 1;
+      q.push(ni);
+    }
+  }
+  return dist;
+}
+
+export function reachableCount(state, sx, sy) {
+  const dist = bfsDist(state, sx, sy, false);
+  let n = 0;
+  for (let i = 0; i < W * H; i++) if (dist[i] >= 0) n++;
+  return n;
+}
+
+function floorTileCount(state) {
+  let n = 0;
+  for (let i = 0; i < W * H; i++) if (state.tiles[i] !== T.WALL) n++;
+  return n;
+}
+
+function roomInterior(room) {
+  const out = [];
+  for (let y = room.y; y < room.y + room.h; y++) for (let x = room.x; x < room.x + room.w; x++) out.push({ x, y });
+  return out;
+}
+
+function pickRoomTile(state, room, occupied, exclude) {
+  const cells = roomInterior(room).filter(c =>
+    !occupied.has(idx(c.x, c.y)) &&
+    !(exclude && exclude.some(e => e.x === c.x && e.y === c.y)) &&
+    state.tiles[idx(c.x, c.y)] === T.FLOOR
+  );
+  if (!cells.length) return null;
+  return cells[Math.floor(state.rng() * cells.length)];
+}
+
+function pickEnemyKind(depth, rng) {
+  const r = rng();
+  if (depth <= 2) return r < 0.6 ? "worm" : "moth";
+  if (depth <= 4) return r < 0.3 ? "worm" : r < 0.58 ? "moth" : "spore";
+  if (depth <= 6) return r < 0.12 ? "worm" : r < 0.27 ? "moth" : r < 0.6 ? "spore" : r < 0.88 ? "wraith" : "golem";
+  return r < 0.12 ? "moth" : r < 0.4 ? "spore" : r < 0.76 ? "wraith" : "golem";
+}
+
+function makeEnemy(state, kind, x, y) {
+  const def = ENEMIES[kind];
+  return { id: state.nextEnemyId++, kind, name: def.name, x, y, hp: def.hp, maxhp: def.hp, atk: def.atk, def: def.def, xp: def.xp, aggro: def.aggro, awake: false };
+}
+
+function placeEnemy(state, kind, occupied, roomPool) {
+  const room = roomPool[Math.floor(state.rng() * roomPool.length)];
+  const pos = pickRoomTile(state, room, occupied, [{ x: state.player.x, y: state.player.y }]);
+  if (!pos) return false;
+  occupied.add(idx(pos.x, pos.y));
+  state.enemies.push(makeEnemy(state, kind, pos.x, pos.y));
+  return true;
+}
+
+export function generateFloor(state, depth) {
+  state.depth = depth;
+  state.tiles = [];
+  state.rooms = [];
+  state.enemies = [];
+  state.items = [];
+  state.seen = new Set();
+  state.visible = new Set();
+  state.turn = 0;
+  if (!state.nextEnemyId) state.nextEnemyId = 1;
+
+  if (!buildLayout(state)) {
+    // extremely unlikely; fall back to a big open room so the run can continue
+    state.tiles = new Array(W * H).fill(T.WALL);
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) state.tiles[idx(x, y)] = T.FLOOR;
+    state.rooms = [{ x: 1, y: 1, w: W - 2, h: H - 2, cx: W >> 1, cy: H >> 1 }];
+  }
+
+  const rooms = state.rooms;
+  const startRoom = rooms[0];
+  state.player.x = startRoom.cx;
+  state.player.y = startRoom.cy;
+  state.tiles[idx(state.player.x, state.player.y)] = T.FLOOR;
+
+  const occupied = new Set([idx(state.player.x, state.player.y)]);
+  const dist = bfsDist(state, state.player.x, state.player.y, false);
+  const isFinal = depth === MAX_DEPTH;
+
+  // farthest reachable room center for stairs / boss den
+  let farRoom = rooms[0];
+  let farDist = -1;
+  for (const r of rooms) {
+    const d = dist[idx(r.cx, r.cy)];
+    if (d > farDist) { farDist = d; farRoom = r; }
+  }
+  if (isFinal) {
+    let bossPos = { x: farRoom.cx, y: farRoom.cy };
+    if (bossPos.x === state.player.x && bossPos.y === state.player.y) {
+      // walk to farthest single tile
+      let best = null, bestD = -1;
+      for (let i = 0; i < W * H; i++) if (dist[i] > bestD && state.tiles[i] === T.FLOOR) { bestD = dist[i]; best = i; }
+      bossPos = { x: best % W, y: Math.floor(best / W) };
+    }
+    occupied.add(idx(bossPos.x, bossPos.y));
+    const boss = makeEnemy(state, "boss", bossPos.x, bossPos.y);
+    boss.awake = true;
+    state.enemies.push(boss);
+    state.boss = boss;
+  } else {
+    state.boss = null;
+    // stairs on the farthest reachable floor tile inside the farthest room
+    let stairsPos = null;
+    const farCells = roomInterior(farRoom).filter(c => dist[idx(c.x, c.y)] >= 0 && state.tiles[idx(c.x, c.y)] === T.FLOOR);
+    if (farCells.length) {
+      farCells.sort((a, b) => dist[idx(b.x, b.y)] - dist[idx(a.x, a.y)]);
+      stairsPos = farCells[0];
+    } else {
+      let best = -1, bestD = -1;
+      for (let i = 0; i < W * H; i++) if (dist[i] > bestD && state.tiles[i] === T.FLOOR) { bestD = dist[i]; best = i; }
+      stairsPos = { x: best % W, y: Math.floor(best / W) };
+    }
+    if (stairsPos.x === state.player.x && stairsPos.y === state.player.y) {
+      const alt = rooms.find(r => r !== startRoom);
+      if (alt) stairsPos = { x: alt.cx, y: alt.cy };
+    }
+    state.tiles[idx(stairsPos.x, stairsPos.y)] = T.STAIRS;
+    occupied.add(idx(stairsPos.x, stairsPos.y));
+    state.stairs = { x: stairsPos.x, y: stairsPos.y };
+  }
+
+  const enemyRooms = rooms.length > 1 ? rooms.slice(1) : rooms;
+
+  // enemies
+  if (isFinal) {
+    for (const kind of ["spore", "spore", "wraith", "wraith", "golem", "golem", "moth"]) placeEnemy(state, kind, occupied, enemyRooms);
+  } else {
+    const count = 4 + depth;
+    for (let i = 0; i < count; i++) {
+      const kind = pickEnemyKind(depth, state.rng);
+      placeEnemy(state, kind, occupied, enemyRooms);
+    }
+  }
+
+  // items: gold piles
+  const goldPiles = 3 + Math.floor(state.rng() * 2);
+  for (let i = 0; i < goldPiles; i++) {
+    const room = rooms[Math.floor(state.rng() * rooms.length)];
+    const pos = pickRoomTile(state, room, occupied);
+    if (!pos) continue;
+    occupied.add(idx(pos.x, pos.y));
+    state.items.push({ x: pos.x, y: pos.y, kind: "gold", amount: randInt(state.rng, 4, 10) + depth * 2 });
+  }
+
+  // potions
+  const potionCount = isFinal ? 3 : 1 + (state.rng() < 0.55 ? 1 : 0);
+  for (let i = 0; i < potionCount; i++) {
+    const room = rooms[Math.floor(state.rng() * rooms.length)];
+    const pos = pickRoomTile(state, room, occupied);
+    if (!pos) continue;
+    occupied.add(idx(pos.x, pos.y));
+    let kind;
+    if (isFinal && i === 0) kind = "heal";
+    else {
+      const r = state.rng();
+      kind = r < 0.68 ? "heal" : r < 0.84 ? "strength" : "armor";
+    }
+    state.items.push({ x: pos.x, y: pos.y, kind: "potion", potion: kind });
+  }
+
+  // one guaranteed equipment upgrade per floor, scaling with depth
+  {
+    const tier = Math.min(5, 1 + Math.ceil(depth / 2));
+    const slot = state.rng() < 0.5 ? "weapon" : "armor";
+    const row = (slot === "weapon" ? WEAPONS : ARMORS).find(x => x.tier === tier);
+    const room = rooms[Math.floor(state.rng() * rooms.length)];
+    const pos = pickRoomTile(state, room, occupied);
+    if (pos && row) {
+      occupied.add(idx(pos.x, pos.y));
+      state.items.push({ x: pos.x, y: pos.y, kind: "gear", slot, name: row.name, bonus: row.bonus, tier });
+    }
+  }
+
+  // fountain
+  const fountainChance = isFinal ? 1 : 0.62;
+  if (state.rng() < fountainChance) {
+    const room = rooms[Math.floor(state.rng() * Math.max(1, rooms.length - 1))];
+    const pos = pickRoomTile(state, room, occupied);
+    if (pos) {
+      occupied.add(idx(pos.x, pos.y));
+      state.tiles[idx(pos.x, pos.y)] = T.FOUNTAIN;
+    }
+  }
+
+  computeFov(state);
+
+  if (depth > 1) {
+    log(state, `Поверх ${depth}: ${isFinal ? "тут спить Пліснявий Патріарх із Останнім Томом." : "гниль густішає."}`, "story");
+  }
+  return state;
+}
+
+/* ---------- FOV ---------- */
+function losClear(state, x0, y0, x1, y1) {
+  let x = x0, y = y0;
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < W + H; guard++) {
+    if (x === x1 && y === y1) return true;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x += sx; }
+    if (e2 < dx) { err += dx; y += sy; }
+    if (x === x1 && y === y1) return true;
+    if (tileAt(state, x, y) === T.WALL) return false;
+  }
+  return false;
+}
+
+export function computeFov(state) {
+  const vis = new Set();
+  const p = state.player;
+  vis.add(idx(p.x, p.y));
+  state.seen.add(idx(p.x, p.y));
+  for (let y = Math.max(0, p.y - FOV_RADIUS); y <= Math.min(H - 1, p.y + FOV_RADIUS); y++) {
+    for (let x = Math.max(0, p.x - FOV_RADIUS); x <= Math.min(W - 1, p.x + FOV_RADIUS); x++) {
+      const d2 = (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y);
+      if (d2 > FOV_RADIUS * FOV_RADIUS + FOV_RADIUS) continue;
+      if (losClear(state, p.x, p.y, x, y)) {
+        vis.add(idx(x, y));
+        state.seen.add(idx(x, y));
+      }
+    }
+  }
+  state.visible = vis;
+}
+
+/* ---------- events & combat ---------- */
+function rollDamage(rng, atk, def) {
+  let base = atk - def + Math.floor(rng() * 2);
+  if (base < 1) base = 1;
+  const crit = rng() < 0.1;
+  return { damage: crit ? base * 2 : base, crit };
+}
+
+function gainXp(state, amount, events) {
+  const p = state.player;
+  p.xp += amount;
+  while (p.xp >= xpToNext(p.level)) {
+    p.xp -= xpToNext(p.level);
+    p.level++;
+    p.maxhp += 5;
+    p.hp = Math.min(p.maxhp, p.hp + 7);
+    p.atkBase += 1;
+    log(state, `Рівень ${p.level}! Макс. HP ${p.maxhp}, атака ${getAttack(p)}.`, "good");
+    events.push({ type: "levelup", level: p.level });
+  }
+}
+
+function killEnemy(state, enemy, events) {
+  const i = state.enemies.indexOf(enemy);
+  if (i >= 0) state.enemies.splice(i, 1);
+  state.stats.kills++;
+  events.push({ type: "enemyDies", kind: enemy.kind, x: enemy.x, y: enemy.y, id: enemy.id });
+  log(state, `${enemy.name} розсипався на пил. +${enemy.xp} XP`, "good");
+  gainXp(state, enemy.xp, events);
+  if (enemy.kind === "boss") {
+    state.status = "won";
+    log(state, "Пліснявий Патріарх розпадається! Останній Том у тебе. Архів урятовано.", "story");
+    events.push({ type: "win" });
+  }
+}
+
+function playerAttack(state, enemy, events) {
+  const p = state.player;
+  const r = rollDamage(state.rng, getAttack(p), enemy.def);
+  enemy.hp -= r.damage;
+  events.push({ type: "playerAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, targetKind: enemy.kind });
+  if (enemy.hp <= 0) {
+    log(state, `Ти б'єш ${enemy.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} — вбито!`, "good");
+    killEnemy(state, enemy, events);
+  } else {
+    enemy.awake = true;
+    log(state, `Ти б'єш ${enemy.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${enemy.hp}/${enemy.maxhp} HP)`, r.crit ? "good" : "meh");
+  }
+}
+
+function enemyAttack(state, enemy, events) {
+  const p = state.player;
+  const r = rollDamage(state.rng, enemy.atk, getDefense(p));
+  p.hp -= r.damage;
+  state.stats.damageTaken += r.damage;
+  events.push({ type: "enemyAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, kind: enemy.kind });
+  log(state, `${enemy.name} б'є тебе: −${r.damage}${r.crit ? " КРИТ!" : ""} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
+  if (p.hp <= 0) {
+    p.hp = 0;
+    state.status = "dead";
+    log(state, "Ти падаєш у пил. Архів лишився без вартового.", "story");
+    events.push({ type: "dead" });
+  }
+}
+
+/* ---------- enemy AI ---------- */
+function enemyTurn(state, events) {
+  const p = state.player;
+  if (state.status !== "playing") return;
+  const dist = bfsDist(state, p.x, p.y, false);
+  const order = state.enemies.slice();
+  for (const e of order) {
+    if (state.status !== "playing") break;
+    if (e.hp <= 0) continue;
+    const ed = chebyshev(e.x, e.y, p.x, p.y);
+    if (!e.awake) {
+      if (ed <= e.aggro) {
+        e.awake = true;
+        if (state.visible.has(idx(e.x, e.y))) log(state, `${e.name} помітив тебе.`, "warn");
+      } else continue;
+    }
+    if (ed <= 1) {
+      const dx = p.x - e.x, dy = p.y - e.y;
+      const diagonalBlocked = dx !== 0 && dy !== 0 && (!walkable(state, e.x + dx, e.y) || !walkable(state, e.x, e.y + dy));
+      if (!diagonalBlocked) {
+        enemyAttack(state, e, events);
+        continue;
+      }
+    }
+    let curD = dist[idx(e.x, e.y)];
+    if (curD < 0) continue;
+    const options = [];
+    let minD = curD;
+    for (const [dx, dy] of DIRS4) {
+      const nx = e.x + dx, ny = e.y + dy;
+      if (!walkable(state, nx, ny)) continue;
+      if (nx === p.x && ny === p.y) continue;
+      if (enemyAt(state, nx, ny, e)) continue;
+      const d = dist[idx(nx, ny)];
+      if (d < 0) continue;
+      if (d < minD) { minD = d; options.length = 0; options.push({ x: nx, y: ny }); }
+      else if (d === minD) options.push({ x: nx, y: ny });
+    }
+    if (!options.length) continue;
+    const pick = options[Math.floor(state.rng() * options.length) % options.length];
+    e.x = pick.x; e.y = pick.y;
+    events.push({ type: "enemyMove", id: e.id, x: e.x, y: e.y, kind: e.kind });
+  }
+}
+
+/* ---------- pickups & tiles ---------- */
+function pickupAt(state, x, y, events) {
+  const p = state.player;
+  const here = state.items.filter(it => it.x === x && it.y === y);
+  if (!here.length) return;
+  for (const it of here) {
+    if (it.kind === "gold") {
+      p.gold += it.amount;
+      state.stats.goldCollected += it.amount;
+      log(state, `Знайдено +${it.amount} металу.`, "good");
+      events.push({ type: "pickup", kind: "gold", amount: it.amount, x, y });
+    } else if (it.kind === "potion") {
+      p.potions[it.potion]++;
+      const def = POTIONS[it.potion];
+      log(state, `Підібрано: ${def.name} (тепер ×${p.potions[it.potion]}).`, "good");
+      events.push({ type: "pickup", kind: "potion", potion: it.potion, x, y });
+    } else if (it.kind === "gear") {
+      if (it.slot === "weapon") {
+        if (it.bonus > p.weapon.bonus) {
+          const old = p.weapon;
+          p.weapon = { name: it.name, bonus: it.bonus, tier: it.tier };
+          log(state, `Екіпіровано: ${it.name} (+${it.bonus} атака). Було: ${old.name}.`, "good");
+          events.push({ type: "equip", slot: "weapon", name: it.name, bonus: it.bonus });
+        } else {
+          const gold = 6 + state.depth * 2;
+          p.gold += gold;
+          state.stats.goldCollected += gold;
+          log(state, `${it.name} гірший за поточну зброю — розібрано на +${gold} металу.`, "dim");
+          events.push({ type: "pickup", kind: "gold", amount: gold, x, y });
+        }
+      } else {
+        if (it.bonus > p.armor.bonus) {
+          const old = p.armor;
+          p.armor = { name: it.name, bonus: it.bonus, tier: it.tier };
+          log(state, `Екіпіровано: ${it.name} (+${it.bonus} захист). Було: ${old.name}.`, "good");
+          events.push({ type: "equip", slot: "armor", name: it.name, bonus: it.bonus });
+        } else {
+          const gold = 6 + state.depth * 2;
+          p.gold += gold;
+          state.stats.goldCollected += gold;
+          log(state, `${it.name} гірший за поточний захист — розібрано на +${gold} металу.`, "dim");
+          events.push({ type: "pickup", kind: "gold", amount: gold, x, y });
+        }
+      }
+    }
+  }
+  state.items = state.items.filter(it => !(it.x === x && it.y === y));
+}
+
+function descend(state, events) {
+  state.stats.floorsCleared++;
+  const next = state.depth + 1;
+  events.push({ type: "descend", depth: next });
+  generateFloor(state, next);
+}
+
+/* ---------- player actions ---------- */
+export function waitTurn(state) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  state.turn++;
+  enemyTurn(state, events);
+  computeFov(state);
+  return events;
+}
+
+export function movePlayer(state, dx, dy) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  if (!dx && !dy) return waitTurn(state);
+  if (Math.abs(dx) > 1 || Math.abs(dy) > 1) return events;
+  const p = state.player;
+  const nx = p.x + dx, ny = p.y + dy;
+  if (!walkable(state, nx, ny)) {
+    events.push({ type: "blocked", x: nx, y: ny });
+    return events;
+  }
+  if (dx !== 0 && dy !== 0) {
+    if (!walkable(state, p.x + dx, p.y) || !walkable(state, p.x, p.y + dy)) {
+      events.push({ type: "blocked", x: nx, y: ny });
+      return events;
+    }
+  }
+  const foe = enemyAt(state, nx, ny);
+  if (foe) {
+    state.turn++;
+    playerAttack(state, foe, events);
+    if (state.status === "playing") enemyTurn(state, events);
+    computeFov(state);
+    return events;
+  }
+  p.x = nx; p.y = ny;
+  state.turn++;
+  events.push({ type: "move", x: nx, y: ny });
+
+  pickupAt(state, nx, ny, events);
+
+  if (state.status === "playing") {
+    const t = state.tiles[idx(nx, ny)];
+    if (t === T.FOUNTAIN) {
+      const heal = 12;
+      const before = p.hp;
+      p.hp = Math.min(p.maxhp, p.hp + heal);
+      state.tiles[idx(nx, ny)] = T.FLOOR;
+      log(state, `Джерело освіжає: +${p.hp - before} HP (${p.hp}/${p.maxhp}).`, "good");
+      events.push({ type: "fountain", amount: p.hp - before });
+    } else if (t === T.STAIRS) {
+      log(state, `Спуск на поверх ${state.depth + 1}…`, "story");
+      descend(state, events);
+      computeFov(state);
+      return events;
+    }
+  }
+
+  if (state.status === "playing") enemyTurn(state, events);
+  computeFov(state);
+  return events;
+}
+
+export function usePotion(state, kind) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  const p = state.player;
+  const def = POTIONS[kind];
+  if (!def || !(p.potions[kind] > 0)) {
+    events.push({ type: "denied" });
+    return events;
+  }
+  if (kind === "heal" && p.hp >= p.maxhp) {
+    log(state, "HP уже повне — настій почекає.", "dim");
+    events.push({ type: "denied" });
+    return events;
+  }
+  p.potions[kind]--;
+  state.stats.potionsUsed++;
+  state.turn++;
+  if (kind === "heal") {
+    const before = p.hp;
+    p.hp = Math.min(p.maxhp, p.hp + 12);
+    log(state, `Ти п'єш ${def.name.toLowerCase()}: +${p.hp - before} HP (${p.hp}/${p.maxhp}).`, "good");
+    events.push({ type: "potion", kind, heal: p.hp - before });
+  } else if (kind === "strength") {
+    p.atkBase += 1;
+    log(state, `Ти п'єш ${def.name.toLowerCase()}: атака тепер ${getAttack(p)}.`, "good");
+    events.push({ type: "potion", kind });
+  } else if (kind === "armor") {
+    p.defBase += 1;
+    log(state, `Ти п'єш ${def.name.toLowerCase()}: захист тепер ${getDefense(p)}.`, "good");
+    events.push({ type: "potion", kind });
+  }
+  enemyTurn(state, events);
+  computeFov(state);
+  return events;
+}
+
+/* ---------- click / path step ---------- */
+export function stepToward(state, tx, ty) {
+  if (state.status !== "playing") return [];
+  const p = state.player;
+  if (!inBounds(tx, ty)) return [];
+  if (tx === p.x && ty === p.y) return waitTurn(state);
+  if (!walkable(state, tx, ty)) return [];
+  // BFS distance to the clicked tile across walkable terrain (8-dir, no corner cutting)
+  const dist = bfsDist(state, tx, ty, true);
+  const curD = dist[idx(p.x, p.y)];
+  if (curD <= 0) return [];
+  let best = null, bestD = Infinity, bestKey = Infinity;
+  for (const [dx, dy] of DIRS8) {
+    const nx = p.x + dx, ny = p.y + dy;
+    if (!walkable(state, nx, ny)) continue;
+    if (dx !== 0 && dy !== 0) {
+      if (!walkable(state, p.x + dx, p.y) || !walkable(state, p.x, p.y + dy)) continue;
+    }
+    const foe = enemyAt(state, nx, ny);
+    if (foe) {
+      if (chebyshev(p.x, p.y, nx, ny) === 1 && nx === tx && ny === ty) return movePlayer(state, dx, dy);
+      continue;
+    }
+    const d = dist[idx(nx, ny)];
+    if (d < 0 || d >= curD) continue;
+    const sq = (nx - tx) * (nx - tx) + (ny - ty) * (ny - ty);
+    const key = d * 100000 + sq * 2 + (dx !== 0 && dy !== 0 ? 1 : 0);
+    if (key < bestKey) { bestKey = key; bestD = d; best = { dx, dy }; }
+  }
+  if (!best) return [];
+  return movePlayer(state, best.dx, best.dy);
+}
+
+/* deterministic snapshot for tests/debug */
+export function snapshot(state) {
+  const p = state.player;
+  return {
+    depth: state.depth, status: state.status, turn: state.turn,
+    player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, weapon: p.weapon, armor: p.armor, potions: p.potions },
+    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, awake: e.awake })),
+    items: state.items.map(it => ({ ...it })),
+    score: score(state)
+  };
+}

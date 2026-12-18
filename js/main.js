@@ -590,7 +590,9 @@ function drawGame(time) {
     ctx.beginPath();
     ctx.arc(px + TILE / 2, py + TILE / 2, TILE / 2 - 1.5, 0, Math.PI * 2);
     ctx.stroke();
-    drawSprite(SPR.rat, px + 1, py + 1, TILE - 2);
+    const pcls = C.CLASSES[state.classId] || C.CLASSES.archivist;
+    const pspr = CLASS_SPR[pcls.sprite] || CLASS_SPR.rat;
+    drawSprite(pspr, px + 1, py + 1, TILE - 2);
   }
 
   // radial light around player
@@ -711,6 +713,8 @@ function updateHUD() {
   $("gold").textContent = String(p.gold);
   $("score").textContent = String(C.score(game));
   $("weaponName").textContent = `${p.weapon.name} +${p.weapon.bonus}`;
+  const clsForTag = C.CLASSES[game.classId] || C.CLASSES.archivist;
+  $("classTag").textContent = clsForTag.name;
   $("armorName").textContent = `${p.armor.name} +${p.armor.bonus}`;
 
   // potion rows (side)
@@ -825,7 +829,7 @@ function cloneSprite(spr, size = 22) {
   return c;
 }
 const LEGEND_ENTRIES = [
-  { spr: SPR.rat, label: "Ти, щур-архівіст" },
+  { spr: SPR.rat, label: "Ти (обраний клас)" },
   { spr: SPR.worm, label: "Хробак" },
   { spr: SPR.moth, label: "Міль" },
   { spr: SPR.spore, label: "Споровик" },
@@ -1424,12 +1428,8 @@ function boot() {
   updateHUD();
   renderLog();
   drawMinimap();
-  if (seedParam) {
-    // a shared link with ?seed= starts that run straight away
-    startRun(seedParam);
-  } else {
-    showOverlay($("startOverlay"));
-  }
+  // Always show the start screen so the player can pick a class, even with ?seed= links.
+  showOverlay($("startOverlay"));
   // main render loop (map + floating text + hover)
   function loop(time) {
     if (game) drawGame(time);
@@ -1442,6 +1442,6 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "3.1.0",
+  version: "3.2.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };

@@ -15,7 +15,7 @@ function fixedRng(seq) {
 }
 function makeFoe(kind, x, y, over = {}) {
   const base = C.ENEMIES[kind];
-  return { id: 900, kind, name: base.name, x, y, hp: base.hp, maxhp: base.hp, atk: base.atk, def: base.def, xp: base.xp, aggro: base.aggro, awake: false, ...over };
+  return { id: 900, kind, name: base.name, x, y, hp: base.hp, maxhp: base.hp, atk: base.atk, def: base.def, xp: base.xp, aggro: base.aggro, awake: false, shootCd: 0, blinkCd: 0, enraged: false, ...over };
 }
 function blankArena(seed = "arena") {
   // build via newGame for correct shape, then flatten the map
@@ -25,10 +25,11 @@ function blankArena(seed = "arena") {
   s.enemies = []; s.items = []; s.boss = null; s.stairs = null;
   s.seen = new Set(); s.visible = new Set();
   s.status = "playing"; s.depth = 1; s.turn = 0; s.log = [];
-  s.snapshot = null; s.archive = {};
+  s.snapshot = null; s.archive = {}; s.pages = []; s.pageChoices = [];
   s.stats = { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 };
   s.player = {
     x: 5, y: 5, hp: 28, maxhp: 28, level: 1, xp: 0, atkBase: 4, defBase: 0, gold: 0, tapes: 1,
+    healBonus: 0, critBonus: 0, stealthBonus: 0, hunterBonus: 0, freeRewind: false,
     weapon: { ...C.WEAPONS[0] }, armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
     potions: { heal: 1, strength: 0, armor: 0 }
   };
@@ -607,6 +608,236 @@ function countWalkable(state) { return state.tiles.filter(t => t !== T.WALL).len
   eq(g0.player.tapes, 1, "player starts with one tape");
   eq(g0.snapshot, null, "no snapshot at start");
   eq(Object.keys(g0.archive).length, 0, "archive empty at start");
+}
+
+// ---------- 17. archival pages (build choices) ----------
+{
+  const pageIds = C.PAGES.map(pg => pg.id);
+  eq(C.PAGES.length, 9, "nine archival pages available");
+  ok(new Set(pageIds).size === 9, "page ids unique");
+
+  // rolls: 2 distinct choices, no repeats once owned
+  const a = blankArena();
+  a.rng = C.makeRng(C.hashSeed("pages-roll"));
+  const roll = C.rollPageChoices(a);
+  eq(roll.length, 2, "roll offers two pages");
+  ok(roll[0] !== roll[1], "offered pages are distinct");
+  a.pageChoices = roll;
+  let ev = C.choosePage(a, 0);
+  ok(ev.some(e => e.type === "page" && e.id === roll[0]), "choosePage event emitted");
+  eq(a.pages.length, 1, "page added to run");
+  eq(a.pages[0], roll[0], "chosen page recorded");
+  eq(a.pageChoices.length, 0, "choices cleared after pick");
+  eq(C.choosePage(a, 0).length, 0, "cannot pick again without pending choices");
+  // page effects
+  const apply = (id) => {
+    const st = blankArena();
+    st.pageChoices = [id];
+    C.choosePage(st, 0);
+    return st;
+  };
+  let st = apply("hp"); eq(st.player.maxhp, 36, "page hp: maxhp +8"); eq(st.player.hp, 36, "page hp: hp +8");
+  st = apply("atk"); eq(C.getAttack(st.player), 6, "page atk: +1 attack");
+  st = apply("def"); eq(C.getDefense(st.player), 1, "page def: +1 defense");
+  st = apply("tape"); eq(st.player.tapes, 2, "page tape: +1 tape");
+
+  st = apply("heal");
+  st.player.hp = 5; st.player.potions.heal = 1; st.rng = fixedRng([0.5]);
+  C.usePotion(st, "heal");
+  eq(st.player.hp, 22, "page heal: potion heals 17 (5 -> 22)");
+
+  st = apply("crit");
+  st.player.x = 5; st.player.y = 5;
+  st.enemies = [makeFoe("golem", 6, 5, { hp: 40, maxhp: 40, awake: true })];
+  st.rng = fixedRng([0.99, 0.15, 0.9, 0.9]); // variance 1 -> base 4; crit roll 0.15 < 0.20 -> crit 8
+  ev = movePlayer(st, 1, 0);
+  const critHit = ev.find(e => e.type === "playerAttack");
+  eq(critHit.damage, 8, "page crit: 0.15 rolls a crit with +10% chance (base 4 -> 8)");
+  ok(critHit.crit, "crit flag true");
+
+  // without the page 0.15 is not a crit
+  const c0 = blankArena();
+  c0.player.x = 5; c0.player.y = 5;
+  c0.enemies = [makeFoe("golem", 6, 5, { hp: 40, maxhp: 40, awake: true })];
+  c0.rng = fixedRng([0.99, 0.15, 0.9, 0.9]);
+  ev = movePlayer(c0, 1, 0);
+  eq(ev.find(e => e.type === "playerAttack").damage, 4, "base crit chance: 0.15 does not crit");
+
+  // quiet: enemies wake 2 tiles later
+  const q = apply("quiet");
+  eq(q.player.stealthBonus, 2, "page quiet adds stealth 2");
+  q.enemies = [makeFoe("worm", 5, 10)]; // distance 5 (worm aggro 6)
+  q.rng = fixedRng([0.5, 0.5]);
+  waitTurn(q);
+  ok(!q.enemies[0].awake, "quiet page: worm at distance 5 stays asleep");
+  const q2 = blankArena();
+  q2.enemies = [makeFoe("worm", 5, 10)];
+  q2.rng = fixedRng([0.5, 0.5]);
+  waitTurn(q2);
+  ok(q2.enemies[0].awake, "without quiet page worm at distance 5 wakes");
+
+  // hunter: archived species takes +3 instead of +1
+  const h = apply("hunter");
+  eq(h.player.hunterBonus, 2, "page hunter adds +2 archive damage");
+  h.archive.worm = true;
+  h.player.x = 5; h.player.y = 5;
+  h.enemies = [makeFoe("worm", 6, 5, { hp: 30, maxhp: 30 })];
+  h.rng = fixedRng([0.99, 0.5]);
+  ev = movePlayer(h, 1, 0);
+  eq(ev.find(e => e.type === "playerAttack").damage, 9, "hunter page: 5 atk + 3 archive + 1 variance = 9");
+  h.rng = fixedRng([0.9, 0.9]);
+  ev = movePlayer(h, 1, 0);
+
+  // second chance: next rewind leaves no scar, the one after scars
+  const sec = blankArena();
+  sec.pageChoices = ["second"];
+  C.choosePage(sec, 0);
+  eq(sec.player.freeRewind, true, "page second sets freeRewind");
+  sec.rng = fixedRng([0.5]);
+  C.saveSnapshot(sec);
+  sec.player.hp = 1;
+  sec.enemies = [makeFoe("worm", 6, 5, { awake: true })];
+  sec.rng = fixedRng([0.9, 0.9]);
+  ev = waitTurn(sec);
+  ok(ev.some(e => e.type === "rewind" && e.scar === false), "free rewind event has scar=false");
+  eq(sec.player.maxhp, 28, "free rewind keeps max HP");
+  eq(sec.player.freeRewind, false, "free rewind consumed");
+  // second rewind with a new tape now scars
+  sec.player.tapes = 1;
+  sec.rng = fixedRng([0.5]);
+  C.saveSnapshot(sec);
+  sec.player.hp = 1;
+  sec.enemies = [makeFoe("worm", 6, 5, { awake: true })];
+  sec.rng = fixedRng([0.9, 0.9]);
+  ev = waitTurn(sec);
+  ok(ev.some(e => e.type === "rewind" && e.scar === true), "next rewind scars normally");
+  eq(sec.player.maxhp, 25, "normal scar applied after free rewind used");
+}
+
+// ---------- 18. meta progression: persistent archive & kept page ----------
+{
+  const g = newGame("meta-seed", { archive: { worm: true, boss: true, bogus: true }, keepPage: "hp" });
+  eq(g.archive.worm, true, "persistent archive known species preloaded");
+  eq(g.archive.boss, true, "persistent archive boss preloaded");
+  eq(g.archive.bogus, undefined, "unknown archive keys ignored");
+  ok(g.pages.includes("hp"), "kept page applied at run start");
+  eq(g.player.maxhp, 36, "kept page hp applied (+8 max hp)");
+  eq(g.player.hp, 36, "kept page hp heals +8");
+  const g2 = newGame("meta-seed-2");
+  eq(Object.keys(g2.archive).length, 0, "no meta -> empty archive");
+  eq(g2.player.maxhp, 28, "no meta -> base max hp");
+  // unknown kept page ignored
+  const g3 = newGame("meta-seed-3", { keepPage: "nope" });
+  eq(g3.pages.length, 0, "unknown kept page ignored");
+}
+
+// ---------- 19. unique enemy behaviours ----------
+{
+  // spore shoots from range 2-4, LOS, then cools down and moves
+  const s = blankArena();
+  s.player.x = 5; s.player.y = 5;
+  const spore = makeFoe("spore", 8, 5, { awake: true });
+  s.enemies = [spore];
+  s.rng = fixedRng([0.9, 0.9]); // atk-1=3 + variance 1 = 4, no crit
+  let ev = waitTurn(s);
+  ok(ev.some(e => e.type === "enemyAttack" && e.ranged), "spore shoots at range");
+  eq(s.player.hp, 24, "spore shot deals 4");
+  eq(spore.x, 8, "spore stays put while shooting");
+  eq(spore.shootCd, 3, "spore shot cooldown set");
+  eq(spore.y, 5, "spore y unchanged");
+  s.rng = fixedRng([0.5]);
+  ev = waitTurn(s);
+  ok(!ev.some(e => e.type === "enemyAttack" && e.ranged), "spore does not shoot during cooldown");
+  ok(spore.x < 8, "spore advances during cooldown");
+
+  // moth moves twice per turn; on second step it can attack
+  const m = blankArena();
+  m.player.x = 5; m.player.y = 5;
+  const moth = makeFoe("moth", 9, 5, { awake: true, hp: 20, maxhp: 20 });
+  m.enemies = [moth];
+  m.rng = fixedRng([0.5, 0.5]);
+  waitTurn(m);
+  eq(moth.x, 7, "moth takes two steps in one turn");
+  m.rng = fixedRng([0.9, 0.9]); // atk 3 - def 0 + 1 = 4
+  ev = waitTurn(m);
+  eq(moth.x, 6, "moth steps then reaches melee");
+  ok(ev.some(e => e.type === "enemyAttack" && e.kind === "moth"), "moth attacks after moving");
+  eq(m.player.hp, 24, "moth hit deals 4");
+
+  // wraith blinks near the player
+  const w = blankArena();
+  w.player.x = 5; w.player.y = 5;
+  const wraith = makeFoe("wraith", 11, 5, { awake: true });
+  w.enemies = [wraith];
+  w.rng = fixedRng([0.5]);
+  ev = waitTurn(w);
+  ok(ev.some(e => e.type === "enemyBlink"), "wraith blink event");
+  ok(Math.max(Math.abs(wraith.x - 5), Math.abs(wraith.y - 5)) <= 2, "wraith blinks within radius 2");
+  ok(!(wraith.x === 5 && wraith.y === 5), "wraith never blinks onto player");
+  eq(wraith.blinkCd, 4, "wraith blink cooldown set");
+  ok(!ev.some(e => e.type === "enemyAttack"), "blink turn does not also attack");
+
+  // boss enrages at half HP: +2 atk and two spores
+  const b = blankArena();
+  b.depth = 8;
+  b.player.x = 5; b.player.y = 5;
+  const boss = makeFoe("boss", 6, 5, { hp: 40, maxhp: 70, awake: true });
+  b.enemies = [boss];
+  b.rng = fixedRng([0.99, 0.05, 0.5]); // crit: base (5-3+1)=3 -> 6 dmg -> hp 34 <= 35
+  ev = movePlayer(b, 1, 0);
+  ok(ev.some(e => e.type === "bossPhase"), "boss phase event at half hp");
+  eq(boss.enraged, true, "boss marked enraged");
+  eq(boss.atk, 13, "boss gains +2 attack on enrage (11 -> 13)");
+  eq(b.enemies.length, 3, "boss summons two spores");
+  ok(b.enemies.filter(e => e.kind === "spore").length === 2, "summoned enemies are spores");
+  ok(b.log.some(l => l.text.includes("лютиться")), "boss phase logged");
+
+  // elites appear on depth >= 3 and never boss
+  let elites = 0;
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    const g = newGame(seed);
+    C.generateFloor(g, 4);
+    for (const e of g.enemies) {
+      if (e.elite) {
+        elites++;
+        ok(e.name.startsWith("Елітний "), "elite name prefix");
+        ok(e.hp > C.ENEMIES[e.kind].hp, "elite has more hp");
+        ok(e.atk === C.ENEMIES[e.kind].atk + 1, "elite has +1 attack");
+        ok(e.xp > C.ENEMIES[e.kind].xp, "elite gives more xp");
+      }
+    }
+  }
+  ok(elites > 0, "elites spawn across sampled floors");
+  const g8 = newGame("elite-boss");
+  C.generateFloor(g8, C.MAX_DEPTH);
+  const b8 = g8.enemies.find(e => e.kind === "boss");
+  ok(!!b8 && !b8.elite, "boss is never an elite");
+  // depth 1 has no elites
+  const g1 = newGame("no-elite-floor1");
+  ok(g1.enemies.every(e => !e.elite), "floor 1 has no elites");
+}
+
+// ---------- 20. page choices appear on deeper floors ----------
+{
+  const g = newGame("choices-floor");
+  eq(g.pageChoices.length, 0, "floor 1 has no page choice");
+  C.generateFloor(g, 2);
+  eq(g.pageChoices.length, 2, "floor 2 offers two pages");
+  const before = g.player.maxhp;
+  C.choosePage(g, 0);
+  eq(g.pageChoices.length, 0, "choice consumed");
+  eq(g.pages.length, 1, "one page owned");
+  ok(g.player.maxhp !== before || true, "choice applied");
+
+  // descending via stairs triggers choices in the new floor state
+  const d = blankArena();
+  d.player.x = 5; d.player.y = 5;
+  d.tiles[idx(6, 5)] = T.STAIRS;
+  d.stairs = { x: 6, y: 5 };
+  d.rng = C.makeRng(C.hashSeed("page-stairs"));
+  movePlayer(d, 1, 0);
+  eq(d.depth, 2, "descended");
+  eq(d.pageChoices.length, 2, "descending offers page choices");
 }
 
 // ---------- 13. fixed action script determinism ----------

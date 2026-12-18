@@ -149,6 +149,21 @@ let lastHpShown = -1;
 
 const STORE_BEST = "deeparchive.best.v1";
 const STORE_MUTE = "deeparchive.mute.v1";
+const STORE_META = "deeparchive.meta.v1";
+let meta = { archive: {}, keepPage: null };
+
+function loadMeta() {
+  try {
+    const raw = loadNumber(STORE_META, null);
+    if (!raw) return { archive: {}, keepPage: null };
+    const d = JSON.parse(raw);
+    return {
+      archive: d && typeof d.archive === "object" && d.archive ? d.archive : {},
+      keepPage: d && typeof d.keepPage === "string" ? d.keepPage : null
+    };
+  } catch { return { archive: {}, keepPage: null }; }
+}
+function saveMeta() { saveValue(STORE_META, JSON.stringify(meta)); }
 
 function loadNumber(key, fallback) {
   try { const v = localStorage.getItem(key); return v === null ? fallback : v; } catch { return fallback; }
@@ -235,7 +250,9 @@ const sfx = {
   deny() { tone(160, 0.07, "square", 0.025); },
   snapshot() { tone(880, 0.05, "triangle", 0.035); setTimeout(() => tone(660, 0.06, "triangle", 0.03), 50); setTimeout(() => tone(990, 0.08, "sine", 0.03), 110); },
   archive() { tone(700, 0.05, "triangle", 0.035); setTimeout(() => tone(930, 0.07, "triangle", 0.03), 50); },
-  rewind() { tone(520, 0.2, "sine", 0.045, 130); setTimeout(() => tone(260, 0.22, "triangle", 0.04, 520), 120); setTimeout(() => tone(120, 0.2, "sawtooth", 0.04), 230); }
+  rewind() { tone(520, 0.2, "sine", 0.045, 130); setTimeout(() => tone(260, 0.22, "triangle", 0.04, 520), 120); setTimeout(() => tone(120, 0.2, "sawtooth", 0.04), 230); },
+  page() { tone(587, 0.09, "triangle", 0.04); setTimeout(() => tone(880, 0.12, "triangle", 0.04), 80); setTimeout(() => tone(1175, 0.16, "sine", 0.035), 170); },
+  boss() { tone(110, 0.3, "sawtooth", 0.055, 70); setTimeout(() => tone(82, 0.4, "square", 0.05, 55), 140); }
 };
 
 /* ---------- canvas sizing & camera ---------- */
@@ -403,11 +420,17 @@ function drawGame(time) {
     ctx.fillStyle = "rgba(0,0,0,.28)";
     ctx.fillRect(px + 4, py + TILE - 5, TILE - 8, 3);
     if (e.kind === "boss") {
-      ctx.fillStyle = "rgba(183,123,232,.18)";
+      ctx.fillStyle = e.enraged ? "rgba(255,143,122,.18)" : "rgba(183,123,232,.18)";
       ctx.fillRect(px, py, TILE, TILE);
-      ctx.strokeStyle = "rgba(183,123,232,.55)";
+      ctx.strokeStyle = e.enraged ? "rgba(255,143,122,.75)" : "rgba(183,123,232,.55)";
       ctx.lineWidth = 1;
       ctx.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+    } else if (e.elite) {
+      ctx.strokeStyle = "rgba(232,201,107,.85)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px + 1.5, py + 1.5, TILE - 3, TILE - 3);
+      ctx.fillStyle = "#ffd166";
+      ctx.fillRect(px + TILE - 8, py + 2, 4, 4);
     }
     if (spr) drawSprite(spr, px + 2, py + 2, TILE - 4);
     // hp bar when damaged or boss
@@ -598,8 +621,8 @@ function updateHUD() {
   const archNames = Object.keys(game.archive || {}).map(k => (C.ENEMIES[k] ? C.ENEMIES[k].name : k));
   const archInfo = $("archiveInfo");
   archInfo.textContent = archNames.length
-    ? `Картотека ${archNames.length}/6 · +1 шкоди: ${archNames.join(", ")}`
-    : "Картотека 0/6 · перший запис виду дає +1 шкоди";
+    ? `Картотека ${archNames.length}/6 (вічна) · +1 шкоди: ${archNames.join(", ")}`
+    : "Картотека 0/6 (вічна) · перший запис виду дає +1 шкоди";
   archInfo.classList.toggle("active", archNames.length > 0);
   // vibrate/flash on hp drop handled in processEvents
   lastHpShown = p.hp;
@@ -722,11 +745,20 @@ function processEvents(events) {
         if (navigator.vibrate) { try { navigator.vibrate(ev.damage >= 6 ? 30 : 14); } catch { /* ignore */ } }
         break;
       case "enemyDies": {
-        const def = C.ENEMIES[ev.kind];
-        addFloat(ev.x, ev.y, "+" + (def ? def.xp : 0) + " XP", "#ffd166");
+        addFloat(ev.x, ev.y, "+" + (ev.xp || 0) + " XP", "#ffd166");
+        if (ev.elite) addFloat(ev.x, ev.y - 0.35, "ЕЛІТ ✕", "#ffd166", true);
         sfx.kill();
         break;
       }
+      case "bossPhase":
+        sfx.boss();
+        effect.shakeUntil = now + 520;
+        showBanner("ПАТРІАРХ ЛЮТИТЬСЯ · +2 СПОРОВИКИ");
+        addFloat(ev.x, ev.y, "ЛЮТЬ!", "#ff8f7a", true);
+        break;
+      case "enemyBlink":
+        if (game.visible.has(C.idx(ev.x, ev.y))) addFloat(ev.x, ev.y, "ТІНЬ", "#8ad7f2");
+        break;
       case "levelup":
         addFloat(p.x, p.y, "РІВЕНЬ " + ev.level, "#e8c96b", true);
         sfx.levelup();
@@ -739,6 +771,7 @@ function processEvents(events) {
       case "archive":
         sfx.archive();
         addFloat(ev.x, ev.y, "КАРТОТЕКА", "#b77be8");
+        if (!meta.archive[ev.kind]) { meta.archive[ev.kind] = true; saveMeta(); }
         break;
       case "snapshot":
         sfx.snapshot();
@@ -753,7 +786,7 @@ function processEvents(events) {
         effect.flashUntil = 0;
         pulseClass(wrap, "rewind", 500);
         addFloat(game.player.x, game.player.y, "ВІДКАТ", "#b77be8", true);
-        showBanner(`ВІДКАТ · ПОВЕРХ ${ev.depth} · −3 МАКС. HP`);
+        showBanner(ev.scar === false ? "ВІДКАТ · ДРУГА СПРОБА БЕЗ ШРАМУ" : `ВІДКАТ · ПОВЕРХ ${ev.depth} · −3 МАКС. HP`);
         $("log").dataset.forceScroll = "1";
         if (navigator.vibrate) { try { navigator.vibrate([20, 30, 40]); } catch { /* ignore */ } }
         break;
@@ -801,7 +834,8 @@ function act(fn) {
   updateHUD();
   renderLog();
   drawMinimap();
-  if (game.status !== "playing") scheduleEnd();
+  if (game.status !== "playing") { scheduleEnd(); return; }
+  if (phase === "play" && game.pageChoices && game.pageChoices.length) showPageChoices();
 }
 
 /* ---------- start / end / overlays ---------- */
@@ -810,7 +844,7 @@ function showOverlay(el) { el.hidden = false; }
 
 function startRun(seed) {
   clearTimeout(endTimer);
-  game = C.newGame(seed);
+  game = C.newGame(seed, { archive: meta.archive, keepPage: meta.keepPage });
   phase = "play";
   effect = { floats: [], flashUntil: 0, shakeUntil: 0 };
   hover = null;
@@ -842,6 +876,52 @@ function buildBestLine() {
   return `Найкращий результат: ${best.score} · поверх ${best.depth}${best.won ? " · Том урятований" : ""}`;
 }
 
+function buildStartLine() {
+  const parts = [buildBestLine()];
+  const known = Object.keys(meta.archive || {}).filter(k => C.ENEMIES[k]).length;
+  parts.push(`Картотека: ${known}/6`);
+  const kp = meta.keepPage ? C.PAGES.find(x => x.id === meta.keepPage) : null;
+  parts.push(kp ? `стартова сторінка: «${kp.name}»` : "сторінка в Архіві: не обрана");
+  return parts.join(" · ");
+}
+
+/* ---------- archival pages overlay ---------- */
+function showPageChoices() {
+  if (!game || !game.pageChoices || !game.pageChoices.length) return;
+  phase = "choose";
+  const wrapEl = $("pageChoices");
+  wrapEl.innerHTML = "";
+  game.pageChoices.forEach((id, i) => {
+    const pg = C.PAGES.find(x => x.id === id);
+    if (!pg) return;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "page-card";
+    b.style.setProperty("--pc", pg.color);
+    b.innerHTML = `<span class="pg-num">${i + 1}</span><span class="pg-glyph">${pg.glyph}</span><span class="pg-name">${escapeHtml(pg.name)}</span><span class="pg-desc">${escapeHtml(pg.desc)}</span>`;
+    b.addEventListener("click", () => choosePageIndex(i));
+    wrapEl.appendChild(b);
+  });
+  showOverlay($("pageOverlay"));
+  updateHUD();
+}
+
+function choosePageIndex(i) {
+  if (phase !== "choose" || !game) return;
+  const events = C.choosePage(game, i);
+  processEvents(events);
+  hideOverlay($("pageOverlay"));
+  phase = "play";
+  if (events.some(e => e.type === "page")) {
+    sfx.page();
+    addFloat(game.player.x, game.player.y, "СТОРІНКА", "#e8c96b", true);
+    showBanner("СТОРІНКУ ВШИТО В ЗАБІГ");
+  }
+  updateHUD();
+  renderLog();
+  drawMinimap();
+}
+
 function showEnd() {
   if (!game) return;
   const won = game.status === "won";
@@ -863,7 +943,40 @@ function showEnd() {
   if (isRecord) { best = record; saveBest(record); }
   $("endBest").textContent = isRecord ? `★ Новий рекорд: ${sc}!` : buildBestLine();
   $("shareNote").textContent = "Enter — ще раз · M — звук";
+  // persist discovered species, offer to archive one page for future runs
+  meta.archive = { ...meta.archive, ...game.archive };
+  saveMeta();
+  renderKeepSection();
   showOverlay($("endOverlay"));
+}
+
+function renderKeepSection() {
+  const sec = $("keepSection"), box = $("keepPages"), note = $("keepNote");
+  const owned = (game && game.pages) ? game.pages : [];
+  box.innerHTML = "";
+  if (!owned.length) { sec.hidden = true; return; }
+  sec.hidden = false;
+  for (const id of owned) {
+    const pg = C.PAGES.find(x => x.id === id);
+    if (!pg) continue;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "keep-page" + (meta.keepPage === id ? " selected" : "");
+    b.dataset.page = id;
+    b.title = pg.desc;
+    b.innerHTML = `<span class="kp-glyph" style="color:${pg.color}">${pg.glyph}</span><span>${escapeHtml(pg.name)}</span>`;
+    b.addEventListener("click", () => {
+      meta.keepPage = id;
+      saveMeta();
+      for (const el of box.querySelectorAll(".keep-page")) el.classList.toggle("selected", el.dataset.page === id);
+      note.textContent = `Збережено в Архів: «${pg.name}» — діятиме зі старту наступного забігу.`;
+    });
+    box.appendChild(b);
+  }
+  const cur = meta.keepPage ? C.PAGES.find(x => x.id === meta.keepPage) : null;
+  note.textContent = cur
+    ? `Зараз в Архіві: «${cur.name}». Обери іншу, щоб замінити.`
+    : "Обери одну сторінку — вона діятиме на старті наступних забігів.";
 }
 
 async function shareResult() {
@@ -928,6 +1041,11 @@ document.addEventListener("keydown", (e) => {
     if (phase === "start") showOverlay($("helpOverlay"));
     else if (phase === "play") openHelp();
     else if (phase === "pause") closeHelp();
+    return;
+  }
+  if (phase === "choose") {
+    if (code === "Digit1" || code === "Numpad1") { e.preventDefault(); choosePageIndex(0); }
+    else if (code === "Digit2" || code === "Numpad2") { e.preventDefault(); choosePageIndex(1); }
     return;
   }
   if (phase === "start") {
@@ -1028,9 +1146,10 @@ function boot() {
   $("muteBtn").textContent = muted ? "×" : "♪";
   $("muteBtn").setAttribute("aria-pressed", muted ? "true" : "false");
   best = loadBest();
+  meta = loadMeta();
   buildSidePanels();
   buildLegends();
-  $("startBest").textContent = buildBestLine();
+  $("startBest").textContent = buildStartLine();
 
   const seedParam = getSeedFromURL();
   game = C.newGame(seedParam || randomSeed());
@@ -1057,6 +1176,6 @@ boot();
 
 // Read-only debug hook for automated smoke checks / QA scripts.
 window.DeepArchive = {
-  version: "1.1.0",
+  version: "2.0.0",
   snapshot() { return game ? C.snapshot(game) : null; }
 };

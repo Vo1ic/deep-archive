@@ -2,7 +2,7 @@
 # Build the downloadable release archive with checksums.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-1.0.0}"
+VERSION="${1:-2.0.0}"
 cd "$ROOT"
 node tools/build.mjs
 node tests/core.test.mjs

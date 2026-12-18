@@ -38,6 +38,59 @@ export const ARMORS = [
   { tier: 5, name: "Панцир переплетінь",     bonus: 5 }
 ];
 
+export const PAGES = [
+  { id: "hp",     glyph: "♥", name: "Шкіра палітурника", desc: "+8 макс. HP і +8 HP одразу.", color: "#6be6a5" },
+  { id: "atk",    glyph: "⚔", name: "Точило", desc: "+1 до атаки.", color: "#f2e8c9" },
+  { id: "def",    glyph: "⛨", name: "Щитень", desc: "+1 до захисту.", color: "#8ad7f2" },
+  { id: "heal",   glyph: "✚", name: "Поживний настій", desc: "Настої життя лікують на +5 HP (12 → 17).", color: "#6be6a5" },
+  { id: "crit",   glyph: "◈", name: "Гостре око", desc: "Шанс критичного удару +10% (10% → 20%).", color: "#e8c96b" },
+  { id: "tape",   glyph: "▣", name: "Запасна котушка", desc: "+1 котушка зліпка одразу.", color: "#8ad7f2" },
+  { id: "quiet",  glyph: "≈", name: "Тихий крок", desc: "Гниль помічає тебе на 2 клітинки пізніше.", color: "#c7d3c0" },
+  { id: "hunter", glyph: "✦", name: "Мисливець за гниллю", desc: "Записи Картотеки дають +2 шкоди (1 → 3) по записаних видах.", color: "#b77be8" },
+  { id: "second", glyph: "↺", name: "Друга спроба", desc: "Наступний відкат зліпка не лишить шраму.", color: "#ffb86c" }
+];
+
+function applyPage(state, page) {
+  const p = state.player;
+  if (page.id === "hp") { p.maxhp += 8; p.hp += 8; }
+  else if (page.id === "atk") p.atkBase += 1;
+  else if (page.id === "def") p.defBase += 1;
+  else if (page.id === "heal") p.healBonus = (p.healBonus || 0) + 5;
+  else if (page.id === "crit") p.critBonus = (p.critBonus || 0) + 0.10;
+  else if (page.id === "tape") p.tapes = (p.tapes || 0) + 1;
+  else if (page.id === "quiet") p.stealthBonus = (p.stealthBonus || 0) + 2;
+  else if (page.id === "hunter") p.hunterBonus = (p.hunterBonus || 0) + 2;
+  else if (page.id === "second") p.freeRewind = true;
+}
+
+export function rollPageChoices(state) {
+  const avail = PAGES.map(pg => pg.id).filter(id => !(state.pages || []).includes(id));
+  const out = [];
+  while (out.length < 2 && avail.length) {
+    const i = Math.floor(state.rng() * avail.length) % avail.length;
+    out.push(avail.splice(i, 1)[0]);
+  }
+  return out;
+}
+
+export function choosePage(state, index) {
+  const events = [];
+  if (state.status !== "playing") return events;
+  const choices = state.pageChoices || [];
+  if (index < 0 || index >= choices.length) return events;
+  const id = choices[index];
+  const page = PAGES.find(pg => pg.id === id);
+  if (!page) return events;
+  if (!state.pages) state.pages = [];
+  if (state.pages.includes(id)) { state.pageChoices = []; return events; }
+  state.pageChoices = [];
+  applyPage(state, page);
+  state.pages.push(id);
+  log(state, `Сторінка «${page.name}»: ${page.desc}`, "story");
+  events.push({ type: "page", id, name: page.name, desc: page.desc, color: page.color, glyph: page.glyph });
+  return events;
+}
+
 const DIRS8 = [
   [-1, -1], [0, -1], [1, -1],
   [-1,  0],          [1,  0],
@@ -108,8 +161,12 @@ export function log(state, text, cls) {
 }
 
 /* ---------- game setup ---------- */
-export function newGame(seed) {
+export function newGame(seed, meta) {
   const seedStr = seed === undefined || seed === null || seed === "" ? String(Math.floor(Math.random() * 1e9)) : String(seed);
+  const knownArchive = {};
+  if (meta && meta.archive) {
+    for (const k of Object.keys(meta.archive)) if (ENEMIES[k]) knownArchive[k] = true;
+  }
   const rng = makeRng(hashSeed(seedStr));
   const state = {
     seedStr,
@@ -128,7 +185,9 @@ export function newGame(seed) {
     turn: 0,
     log: [],
     snapshot: null,
-    archive: {},
+    archive: knownArchive,
+    pages: [],
+    pageChoices: [],
     stats: { kills: 0, potionsUsed: 0, goldCollected: 0, floorsCleared: 0, damageTaken: 0, rewinds: 0 },
     player: {
       x: 0, y: 0,
@@ -137,6 +196,7 @@ export function newGame(seed) {
       atkBase: 4, defBase: 0,
       gold: 0,
       tapes: 1,
+      healBonus: 0, critBonus: 0, stealthBonus: 0, hunterBonus: 0, freeRewind: false,
       weapon: { ...WEAPONS[0] },
       armor: { name: "Фартух архівіста", bonus: 0, tier: 0 },
       potions: { heal: 1, strength: 0, armor: 0 }
@@ -144,6 +204,14 @@ export function newGame(seed) {
   };
   state.luck = { lastFountainHeal: 12 };
   generateFloor(state, 1);
+  if (meta && meta.keepPage) {
+    const pg = PAGES.find(x => x.id === meta.keepPage);
+    if (pg) {
+      applyPage(state, pg);
+      state.pages.push(pg.id);
+      log(state, `З архіву: сторінка «${pg.name}» діє зі старту.`, "story");
+    }
+  }
   log(state, "Ти — щур-архівіст. Унизу, на 8-му поверсі, гниль тримає Останній Том.", "story");
   log(state, "Крок за кроком спускайся, бий гниль і не дай їй забрати тебе.", "dim");
   return state;
@@ -260,9 +328,22 @@ function pickEnemyKind(depth, rng) {
   return r < 0.12 ? "moth" : r < 0.4 ? "spore" : r < 0.76 ? "wraith" : "golem";
 }
 
-function makeEnemy(state, kind, x, y) {
+function makeEnemy(state, kind, x, y, elite) {
   const def = ENEMIES[kind];
-  return { id: state.nextEnemyId++, kind, name: def.name, x, y, hp: def.hp, maxhp: def.hp, atk: def.atk, def: def.def, xp: def.xp, aggro: def.aggro, awake: false };
+  const isElite = !!elite && kind !== "boss";
+  if (isElite) {
+    return {
+      id: state.nextEnemyId++, kind, name: "Елітний " + def.name.toLowerCase(), x, y,
+      hp: Math.round(def.hp * 1.6), maxhp: Math.round(def.hp * 1.6), atk: def.atk + 1, def: def.def,
+      xp: Math.round(def.xp * 2.2), aggro: def.aggro, awake: false, elite: true,
+      shootCd: 0, blinkCd: 0, enraged: false
+    };
+  }
+  return {
+    id: state.nextEnemyId++, kind, name: def.name, x, y,
+    hp: def.hp, maxhp: def.hp, atk: def.atk, def: def.def, xp: def.xp, aggro: def.aggro, awake: false,
+    elite: false, shootCd: 0, blinkCd: 0, enraged: false
+  };
 }
 
 function placeEnemy(state, kind, occupied, roomPool) {
@@ -270,7 +351,8 @@ function placeEnemy(state, kind, occupied, roomPool) {
   const pos = pickRoomTile(state, room, occupied, [{ x: state.player.x, y: state.player.y }]);
   if (!pos) return false;
   occupied.add(idx(pos.x, pos.y));
-  state.enemies.push(makeEnemy(state, kind, pos.x, pos.y));
+  const elite = state.depth >= 3 && state.rng() < 0.16;
+  state.enemies.push(makeEnemy(state, kind, pos.x, pos.y, elite));
   return true;
 }
 
@@ -422,6 +504,7 @@ export function generateFloor(state, depth) {
   }
 
   computeFov(state);
+  state.pageChoices = depth >= 2 ? rollPageChoices(state) : [];
 
   if (depth > 1) {
     log(state, `Поверх ${depth}: ${isFinal ? "тут спить Пліснявий Патріарх із Останнім Томом." : "гниль густішає."}`, "story");
@@ -465,10 +548,10 @@ export function computeFov(state) {
 }
 
 /* ---------- events & combat ---------- */
-function rollDamage(rng, atk, def) {
+function rollDamage(rng, atk, def, critChance) {
   let base = atk - def + Math.floor(rng() * 2);
   if (base < 1) base = 1;
-  const crit = rng() < 0.1;
+  const crit = rng() < (critChance === undefined ? 0.1 : critChance);
   return { damage: crit ? base * 2 : base, crit };
 }
 
@@ -490,7 +573,7 @@ function killEnemy(state, enemy, events) {
   const i = state.enemies.indexOf(enemy);
   if (i >= 0) state.enemies.splice(i, 1);
   state.stats.kills++;
-  events.push({ type: "enemyDies", kind: enemy.kind, x: enemy.x, y: enemy.y, id: enemy.id });
+  events.push({ type: "enemyDies", kind: enemy.kind, x: enemy.x, y: enemy.y, id: enemy.id, xp: enemy.xp, elite: !!enemy.elite });
   log(state, `${enemy.name} розсипався на пил. +${enemy.xp} XP`, "good");
   if (!state.archive[enemy.kind]) {
     state.archive[enemy.kind] = true;
@@ -505,10 +588,45 @@ function killEnemy(state, enemy, events) {
   }
 }
 
+function freeTilesNear(state, cx, cy, radius, max) {
+  const found = [];
+  const occ = new Set([idx(state.player.x, state.player.y)]);
+  for (const e of state.enemies) if (e.hp > 0) occ.add(idx(e.x, e.y));
+  for (let r = 1; r <= radius && found.length < max; r++) {
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+        const x = cx + dx, y = cy + dy;
+        if (!walkable(state, x, y)) continue;
+        const i = idx(x, y);
+        if (occ.has(i)) continue;
+        occ.add(i);
+        found.push({ x, y });
+        if (found.length >= max) return found;
+      }
+    }
+  }
+  return found;
+}
+
+function triggerBossPhase(state, boss, events) {
+  boss.enraged = true;
+  boss.atk += 2;
+  const spots = freeTilesNear(state, boss.x, boss.y, 3, 2);
+  for (const spot of spots) {
+    const sp = makeEnemy(state, "spore", spot.x, spot.y, false);
+    sp.awake = true;
+    state.enemies.push(sp);
+  }
+  log(state, "Пліснявий Патріарх лютиться! Кличе потомство: +2 споровики, +2 атаки.", "story");
+  events.push({ type: "bossPhase", x: boss.x, y: boss.y, spawned: spots.length });
+}
+
 function playerAttack(state, enemy, events) {
   const p = state.player;
-  const archivalBonus = state.archive[enemy.kind] ? 1 : 0;
-  const r = rollDamage(state.rng, getAttack(p) + archivalBonus, enemy.def);
+  const archivalBonus = state.archive[enemy.kind] ? 1 + (p.hunterBonus || 0) : 0;
+  const critChance = 0.1 + (p.critBonus || 0);
+  const r = rollDamage(state.rng, getAttack(p) + archivalBonus, enemy.def, critChance);
   enemy.hp -= r.damage;
   events.push({ type: "playerAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, targetKind: enemy.kind });
   if (enemy.hp <= 0) {
@@ -517,16 +635,17 @@ function playerAttack(state, enemy, events) {
   } else {
     enemy.awake = true;
     log(state, `Ти б'єш ${enemy.name.toLowerCase()}: −${r.damage}${r.crit ? " КРИТ!" : ""} (у нього ${enemy.hp}/${enemy.maxhp} HP)`, r.crit ? "good" : "meh");
+    if (enemy.kind === "boss" && !enemy.enraged && enemy.hp <= enemy.maxhp * 0.5) {
+      triggerBossPhase(state, enemy, events);
+    }
   }
 }
 
-function enemyAttack(state, enemy, events) {
+function hurtPlayer(state, amount, events, sourceLabel) {
   const p = state.player;
-  const r = rollDamage(state.rng, enemy.atk, getDefense(p));
-  p.hp -= r.damage;
-  state.stats.damageTaken += r.damage;
-  events.push({ type: "enemyAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, kind: enemy.kind });
-  log(state, `${enemy.name} б'є тебе: −${r.damage}${r.crit ? " КРИТ!" : ""} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
+  p.hp -= amount;
+  state.stats.damageTaken += amount;
+  log(state, `${sourceLabel}: −${amount} (у тебе ${Math.max(0, p.hp)}/${p.maxhp} HP)`, "bad");
   if (p.hp <= 0) {
     p.hp = 0;
     if (state.snapshot) {
@@ -534,18 +653,31 @@ function enemyAttack(state, enemy, events) {
       log(state, "Ти падаєш… але зліпок горить і повертає тебе.", "story");
       restoreSnapshot(state, snap);
       const np = state.player;
-      np.maxhp = Math.max(12, np.maxhp - 3);
-      np.hp = Math.min(np.hp, np.maxhp);
+      let scarred = true;
+      if (np.freeRewind) { np.freeRewind = false; scarred = false; }
+      if (scarred) {
+        np.maxhp = Math.max(12, np.maxhp - 3);
+        np.hp = Math.min(np.hp, np.maxhp);
+      }
       state.stats.rewinds = (state.stats.rewinds || 0) + 1;
-      log(state, `ВІДКАТ: поверх ${state.depth}, ${np.hp}/${np.maxhp} HP. Шрам: −3 макс. HP.`, "warn");
-      events.push({ type: "rewind", depth: state.depth, hp: np.hp, maxhp: np.maxhp });
+      log(state, `ВІДКАТ: поверх ${state.depth}, ${np.hp}/${np.maxhp} HP.${scarred ? " Шрам: −3 макс. HP." : " Друга спроба: без шраму."}`, "warn");
+      events.push({ type: "rewind", depth: state.depth, hp: np.hp, maxhp: np.maxhp, scar: scarred });
       state._skipEnemyTurn = true;
-    } else {
-      state.status = "dead";
-      log(state, "Ти падаєш у пил. Архів лишився без вартового.", "story");
-      events.push({ type: "dead" });
+      return "rewind";
     }
+    state.status = "dead";
+    log(state, "Ти падаєш у пил. Архів лишився без вартового.", "story");
+    events.push({ type: "dead" });
+    return "dead";
   }
+  return "ok";
+}
+
+function enemyAttack(state, enemy, events) {
+  const p = state.player;
+  const r = rollDamage(state.rng, enemy.atk, getDefense(p));
+  events.push({ type: "enemyAttack", damage: r.damage, crit: r.crit, id: enemy.id, x: enemy.x, y: enemy.y, kind: enemy.kind });
+  hurtPlayer(state, r.damage, events, `${enemy.name} б'є тебе${r.crit ? " КРИТ!" : ""}`);
 }
 
 /* ---------- enemy AI ---------- */
@@ -553,44 +685,82 @@ function enemyTurn(state, events) {
   const p = state.player;
   if (state.status !== "playing") return;
   const dist = bfsDist(state, p.x, p.y, false);
+  const stealth = p.stealthBonus || 0;
   const order = state.enemies.slice();
   for (const e of order) {
     if (state.status !== "playing") break;
     if (e.hp <= 0) continue;
+    if (state.enemies.indexOf(e) === -1) continue;
     const ed = chebyshev(e.x, e.y, p.x, p.y);
     if (!e.awake) {
-      if (ed <= e.aggro) {
+      const wakeRange = Math.max(2, e.aggro - stealth);
+      if (ed <= wakeRange) {
         e.awake = true;
         if (state.visible.has(idx(e.x, e.y))) log(state, `${e.name} помітив тебе.`, "warn");
       } else continue;
     }
-    if (ed <= 1) {
-      const dx = p.x - e.x, dy = p.y - e.y;
-      const diagonalBlocked = dx !== 0 && dy !== 0 && (!walkable(state, e.x + dx, e.y) || !walkable(state, e.x, e.y + dy));
-      if (!diagonalBlocked) {
-        enemyAttack(state, e, events);
+
+    // Чорнильна тінь: миготить крізь тіні ближче до гравця
+    if (e.kind === "wraith") {
+      if (e.blinkCd > 0) e.blinkCd--;
+      else if (ed >= 2 && ed <= 7) {
+        const spots = freeTilesNear(state, p.x, p.y, 2, 12);
+        if (spots.length) {
+          const spot = spots[Math.floor(state.rng() * spots.length) % spots.length];
+          e.x = spot.x; e.y = spot.y;
+          e.blinkCd = 4;
+          if (state.visible.has(idx(p.x, p.y))) log(state, `${e.name} миготить крізь тіні.`, "warn");
+          events.push({ type: "enemyBlink", id: e.id, x: e.x, y: e.y, kind: e.kind });
+          continue;
+        }
+      }
+    }
+
+    // Споровик: жбурляє спору на відстані 2–4 клітинки
+    if (e.kind === "spore") {
+      if (e.shootCd > 0) e.shootCd--;
+      if (ed > 1 && ed <= 4 && losClear(state, e.x, e.y, p.x, p.y) && e.shootCd <= 0) {
+        const r = rollDamage(state.rng, Math.max(1, e.atk - 1), getDefense(p));
+        events.push({ type: "enemyAttack", ranged: true, damage: r.damage, crit: r.crit, id: e.id, x: e.x, y: e.y, kind: e.kind });
+        e.shootCd = 3;
+        hurtPlayer(state, r.damage, events, `${e.name} жбурляє спору${r.crit ? " КРИТ!" : ""}`);
         if (state._skipEnemyTurn) { delete state._skipEnemyTurn; return; }
+        if (state.status !== "playing") break;
         continue;
       }
     }
-    let curD = dist[idx(e.x, e.y)];
-    if (curD < 0) continue;
-    const options = [];
-    let minD = curD;
-    for (const [dx, dy] of DIRS4) {
-      const nx = e.x + dx, ny = e.y + dy;
-      if (!walkable(state, nx, ny)) continue;
-      if (nx === p.x && ny === p.y) continue;
-      if (enemyAt(state, nx, ny, e)) continue;
-      const d = dist[idx(nx, ny)];
-      if (d < 0) continue;
-      if (d < minD) { minD = d; options.length = 0; options.push({ x: nx, y: ny }); }
-      else if (d === minD) options.push({ x: nx, y: ny });
+
+    const steps = e.kind === "moth" ? 2 : 1;
+    for (let st = 0; st < steps; st++) {
+      const edNow = chebyshev(e.x, e.y, p.x, p.y);
+      if (edNow <= 1) {
+        const dx = p.x - e.x, dy = p.y - e.y;
+        const diagonalBlocked = dx !== 0 && dy !== 0 && (!walkable(state, e.x + dx, e.y) || !walkable(state, e.x, e.y + dy));
+        if (!diagonalBlocked) {
+          enemyAttack(state, e, events);
+          if (state._skipEnemyTurn) { delete state._skipEnemyTurn; return; }
+          break;
+        }
+      }
+      const curD = dist[idx(e.x, e.y)];
+      if (curD < 0) break;
+      const options = [];
+      let minD = curD;
+      for (const [dx, dy] of DIRS4) {
+        const nx = e.x + dx, ny = e.y + dy;
+        if (!walkable(state, nx, ny)) continue;
+        if (nx === p.x && ny === p.y) continue;
+        if (enemyAt(state, nx, ny, e)) continue;
+        const d = dist[idx(nx, ny)];
+        if (d < 0) continue;
+        if (d < minD) { minD = d; options.length = 0; options.push({ x: nx, y: ny }); }
+        else if (d === minD) options.push({ x: nx, y: ny });
+      }
+      if (!options.length) break;
+      const pick = options[Math.floor(state.rng() * options.length) % options.length];
+      e.x = pick.x; e.y = pick.y;
+      events.push({ type: "enemyMove", id: e.id, x: e.x, y: e.y, kind: e.kind });
     }
-    if (!options.length) continue;
-    const pick = options[Math.floor(state.rng() * options.length) % options.length];
-    e.x = pick.x; e.y = pick.y;
-    events.push({ type: "enemyMove", id: e.id, x: e.x, y: e.y, kind: e.kind });
   }
 }
 
@@ -777,7 +947,8 @@ export function usePotion(state, kind) {
   state.turn++;
   if (kind === "heal") {
     const before = p.hp;
-    p.hp = Math.min(p.maxhp, p.hp + 12);
+    const healAmt = 12 + (p.healBonus || 0);
+    p.hp = Math.min(p.maxhp, p.hp + healAmt);
     log(state, `Ти п'єш ${def.name.toLowerCase()}: +${p.hp - before} HP (${p.hp}/${p.maxhp}).`, "good");
     events.push({ type: "potion", kind, heal: p.hp - before });
   } else if (kind === "strength") {
@@ -833,9 +1004,11 @@ export function snapshot(state) {
   return {
     depth: state.depth, status: state.status, turn: state.turn,
     player: { x: p.x, y: p.y, hp: p.hp, maxhp: p.maxhp, level: p.level, xp: p.xp, atkBase: p.atkBase, defBase: p.defBase, gold: p.gold, tapes: p.tapes, weapon: p.weapon, armor: p.armor, potions: p.potions },
-    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, x: e.x, y: e.y, hp: e.hp, awake: e.awake })),
+    enemies: state.enemies.map(e => ({ id: e.id, kind: e.kind, name: e.name, x: e.x, y: e.y, hp: e.hp, atk: e.atk, elite: !!e.elite, awake: e.awake, enraged: !!e.enraged })),
     items: state.items.map(it => ({ ...it })),
     archive: { ...state.archive },
+    pages: [...(state.pages || [])],
+    pageChoices: [...(state.pageChoices || [])],
     snapshotDepth: state.snapshot ? state.snapshot.data.depth : null,
     rewinds: state.stats.rewinds || 0,
     score: score(state)
